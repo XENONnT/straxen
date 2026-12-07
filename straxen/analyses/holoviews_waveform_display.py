@@ -249,7 +249,7 @@ def _make_polys(df, scaling=1):
         # Kdims are given by time and channel:
         t, ch = df.loc[row_i, ["time", "channel"]]
         w = df.loc[row_i, "length"] * df.loc[row_i, "dt"]
-        data_dict[("time", "channel")] = _rectangle(t, ch, width=w * scaling)
+        data_dict["time", "channel"] = _rectangle(t, ch, width=w * scaling)
 
         # Add other parameters to polygons for vdmis:
         keys = [key for key in df.columns.values if key not in ["time", "channel", "dt"]]
@@ -273,14 +273,12 @@ def _rectangle(time=0, channel=0, width=1.1, height=1):
     """
     width = width / 2
     height = height / 2
-    return np.array(
-        [
-            (time - width, channel - height),
-            (time + width, channel - height),
-            (time + width, channel + height),
-            (time - width, channel + height),
-        ]
-    )
+    return np.array([
+        (time - width, channel - height),
+        (time + width, channel - height),
+        (time + width, channel + height),
+        (time - width, channel + height),
+    ])
 
 
 def get_records_matrix_in_window(polys, x_range, time_slice=10):
@@ -327,8 +325,9 @@ def _in_window(polys, x_range):
 def hvdisp_plot_peak_waveforms(
     t_reference, time_range, peaks, width=600, show_largest=None, time_dim=None
 ):
-    """Plot the sum waveforms of peaks. Holoviews time dimension; will create new one if not
-    provided.
+    """Plot the sum waveforms of peaks.
+
+    Holoviews time dimension; will create new one if not provided.
 
     :param width: Plot width in pixels
     :param show_largest: Maximum number of peaks to show

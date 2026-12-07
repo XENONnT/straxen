@@ -1,18 +1,14 @@
 #!/usr/bin/env python
-"""
-AJAX: XENON-nT
-Aggregate Junking Ancient Xenon-data
-cleaning tool to remove old data from event builders.
-=============================================
-Joran Angevaare, 2020
+"""AJAX: XENON-nT Aggregate Junking Ancient Xenon-data cleaning tool to remove old data from event
+builders. ============================================= Joran Angevaare, 2020.
 
-This tool keeps the event builders clean by performing any of the cleaning modes
-(try 'ajax --help' for a complete description).
+This tool keeps the event builders clean by performing any of the cleaning modes (try 'ajax --help'
+for a complete description).
 
-Some of these modes also affect the live_data rather than the processed data. As there can
-be multiple instances of ajax running there is a dedicated machine 'eb_can_clean_ceph'
-that may delete the live_data such that we prevent multiple attempts to perform a single
-action.
+Some of these modes also affect the live_data rather than the processed data. As there can be
+multiple instances of ajax running there is a dedicated machine 'eb_can_clean_ceph' that may delete
+the live_data such that we prevent multiple attempts to perform a single action.
+
 """
 
 __version__ = "0.5.0"
@@ -285,15 +281,13 @@ def clean_ceph():
         log.info(f"for cleaning ceph, go to {eb_can_clean_ceph}")
         return
 
-    rd = run_coll.find_one(
-        {
-            "bootstrax.state": "done",
-            "status": "transferred",
-            "start": {"$lt": now(-ajax_thresholds["remove_live_after"])},
-            "bootstrax.time": {"$lt": now(-ajax_thresholds["wait_after_processing"])},
-            "data.type": "live",
-        }
-    )
+    rd = run_coll.find_one({
+        "bootstrax.state": "done",
+        "status": "transferred",
+        "start": {"$lt": now(-ajax_thresholds["remove_live_after"])},
+        "bootstrax.time": {"$lt": now(-ajax_thresholds["wait_after_processing"])},
+        "data.type": "live",
+    })
     if rd is None:
         return
     else:
@@ -322,14 +316,12 @@ def clean_high_level_data():
 
     # We need to grep all the rundocs at once as simply doing one at the time (find_one)
     # might get stuck as the query may yield the same result the next time it is called.
-    rds = run_coll.find(
-        {
-            "bootstrax.state": "done",
-            "status": "transferred",
-            "start": {"$lt": now(-ajax_thresholds["remove_high_level_data"])},
-            "data.host": hostname,
-        }
-    )
+    rds = run_coll.find({
+        "bootstrax.state": "done",
+        "status": "transferred",
+        "start": {"$lt": now(-ajax_thresholds["remove_high_level_data"])},
+        "data.host": hostname,
+    })
     if not rds:
         # Great, we are clean
         return
@@ -369,15 +361,13 @@ def clean_non_latest():
     set_state("clean_non_latest")
     # We need to grep all the rundocs at once as simply doing one at the time (find_one)
     # might get stuck as the query may yield the same result the next time it is called.
-    rds = run_coll.find(
-        {
-            "bootstrax.state": "done",
-            "status": "transferred",
-            "bootstrax.time": {"$lt": now(-ajax_thresholds["wait_after_processing"])},
-            "bootstrax.host": {"$ne": hostname},
-            "data.host": hostname,
-        }
-    )
+    rds = run_coll.find({
+        "bootstrax.state": "done",
+        "status": "transferred",
+        "bootstrax.time": {"$lt": now(-ajax_thresholds["wait_after_processing"])},
+        "bootstrax.host": {"$ne": hostname},
+        "data.host": hostname,
+    })
     if not rds:
         # Great, we are clean
         return
@@ -422,8 +412,10 @@ def clean_production_folder():
 
 
 def clean_unregistered(delete_live=False, _clean_from=pre_folder):
-    """Clean data that is not in the database. To do this check the output folder and remove files
-    if there is no corresponding entry in the rundoc.
+    """Clean data that is not in the database.
+
+    To do this check the output folder and remove files if there is no corresponding entry in the
+    rundoc.
 
     :param delete_live: bool, if true delete unregistered live data.
     :param _clean_from: which production (not live) folder to clean from
@@ -467,16 +459,14 @@ def clean_old_hash():
                 f"clean_old_hash::\tLineage for run {run_id}, {data_type} is "
                 f"{current_st_hash}. Removing old hash: {lineage_hash} from {loc}."
             )
-            rd = run_coll.find_one(
-                {
-                    "bootstrax.state": "done",
-                    "status": "transferred",
-                    "bootstrax.time": {"$lt": now(-ajax_thresholds["wait_after_processing"])},
-                    "data.type": data_type,
-                    "data.host": hostname,
-                    "number": int(run_id),
-                }
-            )
+            rd = run_coll.find_one({
+                "bootstrax.state": "done",
+                "status": "transferred",
+                "bootstrax.time": {"$lt": now(-ajax_thresholds["wait_after_processing"])},
+                "data.type": data_type,
+                "data.host": hostname,
+                "number": int(run_id),
+            })
             if "raw_records" in data_type:
                 raise ValueError(
                     f"You did some sloppy regex on the data-type, almost deleted {data_type}!"
@@ -491,8 +481,9 @@ def clean_old_hash():
 
 
 def clean_abandoned(delete_live=False):
-    """Recursively delete data associated to abandoned runs. If deleting live data, submit multiple
-    threads at the same time.
+    """Recursively delete data associated to abandoned runs.
+
+    If deleting live data, submit multiple threads at the same time.
 
     :param delete_live: bool, if true also delete the live_data of these runs.
 
@@ -509,14 +500,12 @@ def clean_abandoned(delete_live=False):
             # Make it iterable for the loop below
             rds = [rd]
     else:
-        rds = run_coll.find(
-            {
-                "bootstrax.state": "abandoned",
-                "bootstrax.time": {"$lt": now(-ajax_thresholds["wait_after_processing"])},
-                "data.location": "/live_data/xenonnt",
-                "data.host": "daq",
-            }
-        )
+        rds = run_coll.find({
+            "bootstrax.state": "abandoned",
+            "bootstrax.time": {"$lt": now(-ajax_thresholds["wait_after_processing"])},
+            "data.location": "/live_data/xenonnt",
+            "data.host": "daq",
+        })
 
     # Count the number of threads. Only allow one if we aks for user input.
     i = 0
@@ -551,21 +540,17 @@ def clean_database(delete_live=False):
     # time (find_one) might get stuck as the query may yield the same
     # result the next time it is called.
     if not delete_live:
-        rds = run_coll.find(
-            {
-                "bootstrax.state": "done",
-                "bootstrax.time": {"$lt": now(-ajax_thresholds["wait_after_processing"])},
-                "data.host": hostname,
-            }
-        )
+        rds = run_coll.find({
+            "bootstrax.state": "done",
+            "bootstrax.time": {"$lt": now(-ajax_thresholds["wait_after_processing"])},
+            "data.host": hostname,
+        })
     else:
-        rds = run_coll.find(
-            {
-                "bootstrax.state": "done",
-                "bootstrax.time": {"$lt": now(-ajax_thresholds["wait_after_processing"])},
-                "data.host": "daq",
-            }
-        )
+        rds = run_coll.find({
+            "bootstrax.state": "done",
+            "bootstrax.time": {"$lt": now(-ajax_thresholds["wait_after_processing"])},
+            "data.host": "daq",
+        })
     if not rds:
         # Great, we are clean
         return
@@ -598,9 +583,10 @@ def clean_database(delete_live=False):
 
 
 def _rmtree(path):
-    """Wrapper for shutil.rmtree. All deletion statements in this script go through this function in
-    order to make sure that the args.production statement is always double (tripple) checked before
-    deleting data.
+    """Wrapper for shutil.rmtree.
+
+    All deletion statements in this script go through this function in order to make sure that the
+    args.production statement is always double (tripple) checked before deleting data.
 
     :param path: path to delete
 
@@ -625,7 +611,6 @@ def threaded_delete_data(rd, path, data_type, test=True, ignore_low_data_check=F
         can specify this e.g. if we know this is data associated to some abandoned run.
 
     """
-
     thread_name = thread_prefix + path.split("/")[-1]
     delete_thread = threading.Thread(
         name=thread_name,
@@ -856,8 +841,8 @@ def remove_if_unregistered(number, delete_live=False, clean_from=pre_folder):
 
 
 def _remove_unregistered_run(base_folder, run_id, checked_db=False):
-    """NB: The check that this run is not registered should be performed first!
-    Deletes any folder from base_folder that matches run_id.
+    """NB: The check that this run is not registered should be performed first! Deletes any folder
+    from base_folder that matches run_id.
 
     :param base_folder: folder to check
     :param run_id: run_id to remove from folder

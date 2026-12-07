@@ -126,9 +126,7 @@ class VetoIntervals(strax.ExhaustPlugin):
 
         # Straxen deadtime is special, it's a start and stop with no data
         # but already an interval so easily used here
-        artificial_deadtime = aqmon_hits[
-            (aqmon_hits["channel"] == AqmonChannels.ARTIFICIAL_DEADTIME)
-        ]
+        artificial_deadtime = aqmon_hits[aqmon_hits["channel"] == AqmonChannels.ARTIFICIAL_DEADTIME]
         n_artificial = len(artificial_deadtime)
 
         if n_artificial:
