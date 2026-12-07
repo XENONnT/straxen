@@ -8,7 +8,6 @@ import straxen
 from straxen.plugins.defaults import DEFAULT_POSREC_ALGO, FAR_XYPOS_S2_TYPE, WIDE_XYPOS_S2_TYPE
 from straxen.plugins.peaklets.peaklets import drop_data_field
 
-
 export, __all__ = strax.exporter()
 
 
@@ -230,15 +229,13 @@ class MergedS2s(strax.OverlapWindowPlugin):
         [(("Peaklet is merging input or peak is merged from peaklets", "merged"), bool)]
     )
 
-    copied_dtype = np.dtype(
-        [
-            ("time", np.int64),
-            ("endtime", np.int64),
-            ("area", np.float32),
-            ("median_time", np.float32),
-            ("area_decile_from_midpoint", np.float32, (11,)),
-        ]
-    )
+    copied_dtype = np.dtype([
+        ("time", np.int64),
+        ("endtime", np.int64),
+        ("area", np.float32),
+        ("median_time", np.float32),
+        ("area_decile_from_midpoint", np.float32, (11,)),
+    ])
 
     def _have_data(self, field):
         return field in self.deps["peaklets"].dtype_for("peaklets").names
@@ -358,14 +355,12 @@ class MergedS2s(strax.OverlapWindowPlugin):
         if not (self._have_data("data_top") and self._have_data("data_start")):
             peaklets = np.zeros(
                 is_s2.sum(),
-                dtype=strax.merged_dtype(
-                    (
-                        strax.peak_dtype(
-                            n_channels=self.n_tpc_pmts, store_data_top=True, store_data_start=True
-                        ),
-                        self.indicator_dtype,
-                    )
-                ),
+                dtype=strax.merged_dtype((
+                    strax.peak_dtype(
+                        n_channels=self.n_tpc_pmts, store_data_top=True, store_data_start=True
+                    ),
+                    self.indicator_dtype,
+                )),
             )
             strax.copy_to_buffer(_peaklets[is_s2], peaklets, "_add_data_top_or_start_field")
         else:
@@ -540,12 +535,10 @@ class MergedS2s(strax.OverlapWindowPlugin):
         xf = x["area"] / area
         yf = y["area"] / area
         xp = np.concatenate((panel * xf, panel * yf + xf))
-        yp = np.concatenate(
-            (
-                (x["area_decile_from_midpoint"] + x["median_time"]),
-                (y["time"] - x["time"]) + (y["area_decile_from_midpoint"] + y["median_time"]),
-            )
-        )
+        yp = np.concatenate((
+            (x["area_decile_from_midpoint"] + x["median_time"]),
+            (y["time"] - x["time"]) + (y["area_decile_from_midpoint"] + y["median_time"]),
+        ))
         decile = np.interp(panel, xp, yp)
         return decile[5], decile - decile[5]
 
@@ -595,7 +588,6 @@ class MergedS2s(strax.OverlapWindowPlugin):
         2. Normal merging: merge peaklets based on the gap between the peaklets
 
         """
-
         # (x, y) positions of the peaklets
         positions = np.vstack([_peaks[f"x_{posrec_algo}"], _peaks[f"y_{posrec_algo}"]]).T
         if uncertainty_weights:

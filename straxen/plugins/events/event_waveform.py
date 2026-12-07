@@ -35,44 +35,34 @@ class EventWaveform(strax.Plugin):
         # populating waveform samples
         ptypes = ["s1", "s2", "alt_s1", "alt_s2"]
         for type_ in ptypes:
-            dtype += [
-                (
-                    (f"Waveform for {infoline[type_]} [ PE / sample ]", f"{type_}_data"),
-                    pfields_["data"][0],
-                )
-            ]
+            dtype += [(
+                (f"Waveform for {infoline[type_]} [ PE / sample ]", f"{type_}_data"),
+                pfields_["data"][0],
+            )]
             if self._have_data("data_top"):
-                dtype += [
+                dtype += [(
                     (
-                        (
-                            f"Top waveform for {infoline[type_]} [ PE / sample ]",
-                            f"{type_}_data_top",
-                        ),
-                        pfields_["data_top"][0],
-                    )
-                ]
+                        f"Top waveform for {infoline[type_]} [ PE / sample ]",
+                        f"{type_}_data_top",
+                    ),
+                    pfields_["data_top"][0],
+                )]
             if self._have_data("data_start"):
-                dtype += [
+                dtype += [(
                     (
-                        (
-                            f"Waveform Start for {infoline[type_]} [ PE / sample ]",
-                            f"{type_}_data_start",
-                        ),
-                        pfields_["data_start"][0],
-                    )
-                ]
-            dtype += [
-                (
-                    (f"Length of the interval in samples for {infoline[type_]}", f"{type_}_length"),
-                    pfields_["length"][0],
-                )
-            ]
-            dtype += [
-                (
-                    (f"Width of one sample for {infoline[type_]} [ns]", f"{type_}_dt"),
-                    pfields_["dt"][0],
-                )
-            ]
+                        f"Waveform Start for {infoline[type_]} [ PE / sample ]",
+                        f"{type_}_data_start",
+                    ),
+                    pfields_["data_start"][0],
+                )]
+            dtype += [(
+                (f"Length of the interval in samples for {infoline[type_]}", f"{type_}_length"),
+                pfields_["length"][0],
+            )]
+            dtype += [(
+                (f"Width of one sample for {infoline[type_]} [ns]", f"{type_}_dt"),
+                pfields_["dt"][0],
+            )]
         dtype += strax.time_fields
         return dtype
 

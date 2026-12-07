@@ -252,15 +252,13 @@ class InterpolatingMap:
             yp = (np.searchsorted(grid[1], y) - 1)[0]
 
             # interpolate linearly over x along the y axis (along the wires) for each PMT
-            return np.array(
+            return np.array([
                 [
-                    [
-                        compiled_interp(xp, grid[0], map_data[:, yp, i])
-                        for i in range(map_data.shape[-1])
-                    ]
-                    for xp in x
+                    compiled_interp(xp, grid[0], map_data[:, yp, i])
+                    for i in range(map_data.shape[-1])
                 ]
-            )
+                for xp in x
+            ])
 
         def arg_formated_interp(positions):
             if isinstance(positions, list):
