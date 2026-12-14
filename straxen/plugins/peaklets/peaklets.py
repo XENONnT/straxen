@@ -11,6 +11,18 @@ import straxen
 export, __all__ = strax.exporter()
 
 
+class _PeakSplitThreshold(straxen.URLConfig):
+    """Select the default curve before strax records the threshold in the peaklet lineage."""
+
+    def validate(self, config, run_id=None, run_defaults=None, set_defaults=True):
+        run_defaults = run_defaults or {}
+        if config.get("sr", run_defaults.get("sr")) == "sr3":
+            # An explicit threshold in config or run_defaults still takes precedence.
+            sr3_threshold = (None, self.default[1], ((2.5, 0.97), (5.625, 0.24)))
+            run_defaults = {self.name: sr3_threshold, **run_defaults}
+        super().validate(config, run_id, run_defaults, set_defaults)
+
+
 @export
 class Peaklets(strax.Plugin):
     """
@@ -66,7 +78,14 @@ class Peaklets(strax.Plugin):
         help="Minimum number of contributing PMTs needed to define a peak",
     )
 
-    peak_split_gof_threshold = straxen.URLConfig(
+    sr = straxen.URLConfig(
+        # Shared with cutax. Only a literal SR3 setting opts in to the new curve.
+        default="science_run://plugin.run_id?&phase=False",
+        track=False,  # The selected peak_split_gof_threshold is tracked.
+        help="Set sr to 'sr3' explicitly to select the SR3 S2 split threshold.",
+    )
+
+    peak_split_gof_threshold = _PeakSplitThreshold(
         # See https://xe1t-wiki.lngs.infn.it/doku.php?id=
         # xenon:xenonnt:analysis:strax_clustering_classification
         # #natural_breaks_splitting
@@ -76,7 +95,7 @@ class Peaklets(strax.Plugin):
         help=(
             "Natural breaks goodness of fit/split threshold to split "
             "a peak. Specify as tuples of (log10(area), threshold). "
-            "For SR3 studies, explicitly set this to straxen.SR3_PEAK_SPLIT_GOF_THRESHOLD."
+            "Explicit curves override the science-run selection."
         ),
     )
 

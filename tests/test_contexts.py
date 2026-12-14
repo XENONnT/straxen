@@ -20,15 +20,23 @@ def test_xenonnt():
 def test_sr3_peak_split_threshold():
     base = xenonnt(_database_init=False)
     base.set_config({"gain_model": (1.0,) * straxen.n_tpc_pmts, "hit_min_amplitude": 1})
-    sr3 = base.new_context(
-        config={"peak_split_gof_threshold": straxen.SR3_PEAK_SPLIT_GOF_THRESHOLD}
-    )
+    sr3 = base.new_context(config={"sr": "sr3"})
+    sr2 = base.new_context(config={"sr": "sr2"})
     run_id = "090000"
     default = base.get_single_plugin(run_id, "peaklets")
     candidate = sr3.get_single_plugin(run_id, "peaklets")
     assert default.peak_split_gof_threshold[2] == ((2.5, 1.0), (5.625, 0.4))
     assert candidate.peak_split_gof_threshold[:2] == default.peak_split_gof_threshold[:2]
-    assert base.key_for(run_id, "peaklets") != sr3.key_for(run_id, "peaklets")
+    earlier = sr2.get_single_plugin(run_id, "peaklets")
+    assert earlier.peak_split_gof_threshold == default.peak_split_gof_threshold
+    assert earlier.lineage == default.lineage
+    assert candidate.lineage != default.lineage
+
+    # An explicit threshold wins even when SR3 is selected.
+    control = sr3.new_context(config={"peak_split_gof_threshold": default.peak_split_gof_threshold})
+    restored = control.get_single_plugin(run_id, "peaklets")
+    assert restored.peak_split_gof_threshold == default.peak_split_gof_threshold
+    assert restored.lineage == default.lineage
 
     # At 100 ns rise time the plugin gives equal weight to the S1 and S2 curves.
     # Sample below, at, between and above the S2 anchors.
