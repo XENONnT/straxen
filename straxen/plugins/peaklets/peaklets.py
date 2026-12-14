@@ -11,15 +11,26 @@ import straxen
 export, __all__ = strax.exporter()
 
 
-class _PeakSplitThreshold(straxen.URLConfig):
-    """Select the default curve before strax records the threshold in the peaklet lineage."""
+@straxen.URLConfig.register("peak-split-gof")
+def _peak_split_gof(run_id, sr=None):
+    """Return the natural-breaks curves for a run, with an optional science-run override."""
+    # SR3 starts at 087209. Close this interval when the next science run starts.
+    if sr is None:
+        sr3 = str(run_id).isdecimal() and int(run_id) >= 87209
+    else:
+        sr3 = sr == "sr3"
+    # The SR3 low-area plateau meets the original S2 curve at 10**2.65625 PE.
+    s2 = ((2.65625, 0.97), (5.625, 0.24)) if sr3 else ((2.5, 1.0), (5.625, 0.4))
+    return None, ((0.5, 1.0), (6.0, 0.4)), s2
 
+
+class _PeakSplitThreshold(straxen.URLConfig):
     def validate(self, config, run_id=None, run_defaults=None, set_defaults=True):
         run_defaults = run_defaults or {}
-        if config.get("sr", run_defaults.get("sr")) == "sr3":
-            # An explicit threshold in config or run_defaults still takes precedence.
-            sr3_threshold = (None, self.default[1], ((2.5, 0.97), (5.625, 0.24)))
-            run_defaults = {self.name: sr3_threshold, **run_defaults}
+        sr = config.get("sr", run_defaults.get("sr"))
+        if isinstance(sr, str) and "://" not in sr:
+            # Track a literal science-run override as its curve. Explicit thresholds win.
+            run_defaults = {self.name: _peak_split_gof(run_id, sr), **run_defaults}
         super().validate(config, run_id, run_defaults, set_defaults)
 
 
@@ -58,7 +69,7 @@ class Peaklets(strax.Plugin):
     # This would not harm memory usage, because we rechunk on load
     chunk_target_size_mb = 2000
 
-    __version__ = "1.2.2"
+    __version__ = "1.2.3"
 
     peaklet_gap_threshold = straxen.URLConfig(
         default=700, infer_type=False, help="No hits for this many ns triggers a new peak"
@@ -79,10 +90,10 @@ class Peaklets(strax.Plugin):
     )
 
     sr = straxen.URLConfig(
-        # Shared with cutax. Only a literal SR3 setting opts in to the new curve.
+        # Shared with cutax. A literal science-run label overrides the run-ID selection.
         default="science_run://plugin.run_id?&phase=False",
         track=False,  # The selected peak_split_gof_threshold is tracked.
-        help="Set sr to 'sr3' explicitly to select the SR3 S2 split threshold.",
+        help="Optional science-run override for the peaklet split threshold.",
     )
 
     peak_split_gof_threshold = _PeakSplitThreshold(
@@ -90,7 +101,8 @@ class Peaklets(strax.Plugin):
         # xenon:xenonnt:analysis:strax_clustering_classification
         # #natural_breaks_splitting
         # for more information
-        default=(None, ((0.5, 1.0), (6.0, 0.4)), ((2.5, 1.0), (5.625, 0.4))),  # Reserved
+        default="peak-split-gof://plugin.run_id",
+        cache=True,
         infer_type=False,
         help=(
             "Natural breaks goodness of fit/split threshold to split "
