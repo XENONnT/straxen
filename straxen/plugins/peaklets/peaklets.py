@@ -75,7 +75,8 @@ class Peaklets(strax.Plugin):
         infer_type=False,
         help=(
             "Natural breaks goodness of fit/split threshold to split "
-            "a peak. Specify as tuples of (log10(area), threshold)."
+            "a peak. Specify as tuples of (log10(area), threshold). "
+            "For SR3 studies, explicitly set this to straxen.SR3_PEAK_SPLIT_GOF_THRESHOLD."
         ),
     )
 
