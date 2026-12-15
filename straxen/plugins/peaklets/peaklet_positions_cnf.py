@@ -12,8 +12,9 @@ class PeakletPositionsCNF(PeakletPositionsBase):
     """Conditional Normalizing Flow for position reconstruction.
 
     This plugin reconstructs the position of peaklets using a conditional normalizing flow model.
-    It provides x and y coordinates of the reconstructed position, along with uncertainty contours
-    and uncertainty estimates in r and theta. For information on the model, see note_.
+    It provides x and y coordinates of the reconstructed position, the area of the uncertainty contour,
+    and uncertainty estimates in r and theta. The full uncertainty contours are computed internally but are not stored.
+    For information on the model, see note_.
 
     .. _note: https://xe1t-wiki.lngs.infn.it/doku.php?id=xenon:xenonnt:juehang:flow_posrec_proposal_sr2  # noqa: E501
 

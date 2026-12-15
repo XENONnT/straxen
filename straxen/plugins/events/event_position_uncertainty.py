@@ -53,9 +53,9 @@ class EventPositionContour(strax.Plugin):
     )
 
     N_chunk_max = straxen.URLConfig(
-    default=4096,
-    infer_type=False,
-    help="Maximum size of chunk for vectorised JAX function",
+        default=4096,
+        infer_type=False,
+        help="Maximum size of chunk for vectorised JAX function",
     )
     
     sig = straxen.URLConfig(
@@ -212,31 +212,31 @@ class EventPositionContour(strax.Plugin):
 
         # Process each event: reconstruct contours for main and alt S2s
         for type_ in ["s2", "alt_s2"]:
-        mask = (
-            (events[f"{type_}_index"] != -1)
-            & (events[f"{type_}_area"] > self.min_reconstruction_area)
-        )
-
-        if not np.any(mask):
-            continue
-
-        xy, contours = PeakletPositionsCNF.reconstruct_positions(
-            events[f"{type_}_area_per_channel"][mask],
-            self.cnf_pred_function,
-            self.n_top_pmts,
-            self.log_area_scale,
-            self.N_chunk_max,
-        )
-        # Store reconstructed XY positions for comparison
-        result[f"{type_}_x_cnf_reconstructed"][mask] = xy[:, 0]
-        result[f"{type_}_y_cnf_reconstructed"][mask] = xy[:, 1]
-
-        result[f"{type_}_position_contour_cnf"][mask] = contours
-        result[f"{type_}_position_contour_area_cnf"][mask] = (
-            PeakletPositionsCNF.polygon_area(
-                result[f"{type_}_position_contour_cnf"][mask]
+            mask = (
+                (events[f"{type_}_index"] != -1)
+                & (events[f"{type_}_area"] > self.min_reconstruction_area)
             )
-        )
+
+            if not np.any(mask):
+                continue
+
+            xy, contours = PeakletPositionsCNF.reconstruct_positions(
+                events[f"{type_}_area_per_channel"][mask],
+                self.cnf_pred_function,
+                self.n_top_pmts,
+                self.log_area_scale,
+                self.N_chunk_max,
+            )
+            # Store reconstructed XY positions for comparison
+            result[f"{type_}_x_cnf_reconstructed"][mask] = xy[:, 0]
+            result[f"{type_}_y_cnf_reconstructed"][mask] = xy[:, 1]
+
+            result[f"{type_}_position_contour_cnf"][mask] = contours
+            result[f"{type_}_position_contour_area_cnf"][mask] = (
+                PeakletPositionsCNF.polygon_area(
+                    result[f"{type_}_position_contour_cnf"][mask]
+                )
+            )
 
         # Apply field distortion correction to main S2 contours
         s2_mask = (
