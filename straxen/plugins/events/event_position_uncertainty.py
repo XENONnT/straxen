@@ -197,7 +197,6 @@ class EventPositionContour(strax.Plugin):
 
         Args:
             events (np.ndarray): Input events array.
-            peaks (np.ndarray): Input peaks array.
 
         Returns:
             np.ndarray: Array containing computed position contours and corrected positions.
@@ -210,7 +209,7 @@ class EventPositionContour(strax.Plugin):
         result["time"] = events["time"]
         result["endtime"] = strax.endtime(events)
 
-        # Process each event: reconstruct contours for main and alt S2s
+        # Reconstruct contours for main and alt S2s in batches
         for type_ in ["s2", "alt_s2"]:
             mask = (
                 (events[f"{type_}_index"] != -1)
@@ -244,14 +243,14 @@ class EventPositionContour(strax.Plugin):
             & (events["s2_area"] > self.min_reconstruction_area)
         )
 
-        for event_i in np.flatnonzero(s2_mask):
-            event = events[event_i]
-
-            contour = result["s2_position_contour_cnf"][event_i]
-            x = event["s2_x_cnf"]
-            y = event["s2_y_cnf"]
-
-            if self.use_fdc_for_contour:
+        if self.use_fdc_for_contour:
+            for event_i in np.flatnonzero(s2_mask):
+                event = events[event_i]
+        
+                contour = result["s2_position_contour_cnf"][event_i]
+                x = event["s2_x_cnf"]
+                y = event["s2_y_cnf"]
+        
                 # Apply full field distortion correction
                 contour_plus_xy = np.concatenate(
                     [
@@ -290,17 +289,25 @@ class EventPositionContour(strax.Plugin):
                 result["x_cnf_fdc"][event_i] = scaled_2d_contour[-1, 0]
                 result["y_cnf_fdc"][event_i] = scaled_2d_contour[-1, 1]
 
-            else:
-                # Apply simple scaling based on FDC
-                scale = (
-                    event["r_field_distortion_correction"]
-                    / event["r_naive"]
-                    + 1
-                )
-
-                result["position_contour_cnf_fdc"][event_i] = contour * scale
-                result["x_cnf_fdc"][event_i] = x * scale
-                result["y_cnf_fdc"][event_i] = y * scale
+        else:
+            scale = (
+                events["r_field_distortion_correction"][s2_mask]
+                / events["r_naive"][s2_mask]
+                + 1
+            )
+        
+            result["position_contour_cnf_fdc"][s2_mask] = (
+                result["s2_position_contour_cnf"][s2_mask]
+                * scale[:, np.newaxis, np.newaxis]
+            )
+        
+            result["x_cnf_fdc"][s2_mask] = (
+                events["s2_x_cnf"][s2_mask] * scale
+            )
+        
+            result["y_cnf_fdc"][s2_mask] = (
+                events["s2_y_cnf"][s2_mask] * scale
+            )
 
         return result
 
