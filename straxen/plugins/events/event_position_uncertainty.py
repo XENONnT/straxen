@@ -34,9 +34,9 @@ class EventPositionContour(strax.Plugin):
 
     """
 
-    __version__ = "0.1.1"
+    __version__ = "0.2.0"
 
-    depends_on = ("event_basics", "event_positions", "peak_positions_cnf", "peak_basics")
+    depends_on = ("event_basics", "event_positions", "event_area_per_channel")
 
     provides = "event_position_contour"
     compressor = "zstd"
@@ -50,6 +50,45 @@ class EventPositionContour(strax.Plugin):
         default=16,
         infer_type=False,
         help="Size of uncertainty contour",
+    )
+
+    N_chunk_max = straxen.URLConfig(
+    default=4096,
+    infer_type=False,
+    help="Maximum size of chunk for vectorised JAX function",
+    )
+    
+    sig = straxen.URLConfig(
+        default=0.393,
+        infer_type=False,
+        help="Confidence level of contour",
+    )
+    
+    log_area_scale = straxen.URLConfig(
+        default=10,
+        infer_type=False,
+        help="Scaling parameter for log area",
+    )
+    
+    cnf_pred_function = straxen.URLConfig(
+        default=(
+            "jax://resource://xedocs://posrec_models"
+            "?kind=cnf&attr=value&n_poly=plugin.n_poly&sig=plugin.sig&fmt=abs_path"
+            "&version=ONLINE&run_id=plugin.run_id"
+        ),
+        help="Compiled JAX function",
+    )
+    
+    n_top_pmts = straxen.URLConfig(
+        default=straxen.n_top_pmts,
+        infer_type=False,
+        help="Number of top PMTs",
+    )
+    
+    min_reconstruction_area = straxen.URLConfig(
+        help="Skip reconstruction if area (PE) is less than this",
+        default=0,
+        infer_type=False,
     )
 
     electron_drift_velocity = straxen.URLConfig(
@@ -110,6 +149,20 @@ class EventPositionContour(strax.Plugin):
                     ),
                     np.float32,
                 ),
+                (
+                    (
+                        f"Re-reconstructed CNF X position for {infoline[type_]} (cm)",
+                        f"{type_}_x_cnf_reconstructed",
+                    ),
+                    np.float32,
+                ),
+                (
+                    (
+                        f"Re-reconstructed CNF Y position for {infoline[type_]} (cm)",
+                        f"{type_}_y_cnf_reconstructed",
+                    ),
+                    np.float32,
+                ),
             ]
 
         # Add fields for flow position contour and corrected positions
@@ -139,7 +192,7 @@ class EventPositionContour(strax.Plugin):
         self.coordinate_scales = [1.0, 1.0, -self.electron_drift_velocity]
         self.map = self.fdc_map
 
-    def compute(self, events, peaks):
+    def compute(self, events):
         """Compute event position contours and apply field distortion corrections.
 
         Args:
@@ -150,69 +203,106 @@ class EventPositionContour(strax.Plugin):
             np.ndarray: Array containing computed position contours and corrected positions.
 
         """
+
         # Initialize the result array
         result = np.zeros(len(events), dtype=self.dtype)
+        strax.set_nan_defaults(result)
         result["time"] = events["time"]
         result["endtime"] = strax.endtime(events)
 
-        # Initialize contour fields with NaN values
+        # Process each event: reconstruct contours for main and alt S2s
         for type_ in ["s2", "alt_s2"]:
-            result[f"{type_}_position_contour_cnf"] *= np.nan
-            result[f"{type_}_position_contour_area_cnf"] *= np.nan
-        result["position_contour_cnf_fdc"] *= np.nan
+        mask = (
+            (events[f"{type_}_index"] != -1)
+            & (events[f"{type_}_area"] > self.min_reconstruction_area)
+        )
 
-        # Split peaks by containment in events
-        split_peaks = strax.split_by_containment(peaks, events)
+        if not np.any(mask):
+            continue
 
-        # Process each event
-        for event_i, (event, sp) in enumerate(zip(events, split_peaks)):
-            for type_ in ["s2", "alt_s2"]:
-                type_index = event[f"{type_}_index"]
-                if type_index != -1:
-                    # Store naive flow position contour
-                    result[f"{type_}_position_contour_cnf"][event_i] = sp["position_contour_cnf"][
-                        type_index
-                    ]
-                    result[f"{type_}_position_contour_area_cnf"][event_i] = sp[
-                        "position_contour_area_cnf"
-                    ][type_index]
+        xy, contours = PeakletPositionsCNF.reconstruct_positions(
+            events[f"{type_}_area_per_channel"][mask],
+            self.cnf_pred_function,
+            self.n_top_pmts,
+            self.log_area_scale,
+            self.N_chunk_max,
+        )
+        # Store reconstructed XY positions for comparison
+        result[f"{type_}_x_cnf_reconstructed"][mask] = xy[:, 0]
+        result[f"{type_}_y_cnf_reconstructed"][mask] = xy[:, 1]
 
-                if type_ == "s2":
-                    if self.use_fdc_for_contour:
-                        # Apply full field distortion correction to contour
-                        contour_plus_xy = np.concatenate(
-                            [
-                                sp["position_contour_cnf"][type_index],
-                                np.array([[sp["x_cnf"][type_index], sp["y_cnf"][type_index]]]),
-                            ],
-                            axis=0,
-                        )
-                        contour_with_z = np.concatenate(
-                            [
-                                contour_plus_xy,
-                                np.repeat(event["z_dv_corr"], self.n_poly + 2)[:, np.newaxis],
-                            ],
-                            axis=1,
-                        )
-                        delta_r = self.map(contour_with_z)
-                        scale = delta_r / np.linalg.norm(contour_with_z[:, :2], axis=1) + 1
-                        scaled_2d_contour = contour_with_z[:, :2] * scale[:, np.newaxis]
+        result[f"{type_}_position_contour_cnf"][mask] = contours
+        result[f"{type_}_position_contour_area_cnf"][mask] = (
+            PeakletPositionsCNF.polygon_area(
+                result[f"{type_}_position_contour_cnf"][mask]
+            )
+        )
 
-                        # Store corrected contour and positions
-                        result["position_contour_cnf_fdc"][event_i] = scaled_2d_contour[:-1]
-                        result["x_cnf_fdc"][event_i] = scaled_2d_contour[-1, 0]
-                        result["y_cnf_fdc"][event_i] = scaled_2d_contour[-1, 1]
-                    else:
-                        # Apply simple scaling based on field distortion correction
-                        scale = event["r_field_distortion_correction"] / event["r_naive"] + 1
-                        result["position_contour_cnf_fdc"][event_i] = (
-                            sp["position_contour_cnf"][type_index] * scale
-                        )
-                        result["x_cnf_fdc"][event_i] = sp["x_cnf"][type_index] * scale
-                        result["y_cnf_fdc"][event_i] = sp["y_cnf"][type_index] * scale
+        # Apply field distortion correction to main S2 contours
+        s2_mask = (
+            (events["s2_index"] != -1)
+            & (events["s2_area"] > self.min_reconstruction_area)
+        )
+
+        for event_i in np.flatnonzero(s2_mask):
+            event = events[event_i]
+
+            contour = result["s2_position_contour_cnf"][event_i]
+            x = event["s2_x_cnf"]
+            y = event["s2_y_cnf"]
+
+            if self.use_fdc_for_contour:
+                # Apply full field distortion correction
+                contour_plus_xy = np.concatenate(
+                    [
+                        contour,
+                        np.array([[x, y]]),
+                    ],
+                    axis=0,
+                )
+
+                contour_with_z = np.concatenate(
+                    [
+                        contour_plus_xy,
+                        np.repeat(
+                            event["z_dv_corr"],
+                            self.n_poly + 2,
+                        )[:, np.newaxis],
+                    ],
+                    axis=1,
+                )
+
+                delta_r = self.map(contour_with_z)
+
+                scale = (
+                    delta_r
+                    / np.linalg.norm(contour_with_z[:, :2], axis=1)
+                    + 1
+                )
+
+                scaled_2d_contour = (
+                    contour_with_z[:, :2] * scale[:, np.newaxis]
+                )
+
+                result["position_contour_cnf_fdc"][event_i] = (
+                    scaled_2d_contour[:-1]
+                )
+                result["x_cnf_fdc"][event_i] = scaled_2d_contour[-1, 0]
+                result["y_cnf_fdc"][event_i] = scaled_2d_contour[-1, 1]
+
+            else:
+                # Apply simple scaling based on FDC
+                scale = (
+                    event["r_field_distortion_correction"]
+                    / event["r_naive"]
+                    + 1
+                )
+
+                result["position_contour_cnf_fdc"][event_i] = contour * scale
+                result["x_cnf_fdc"][event_i] = x * scale
+                result["y_cnf_fdc"][event_i] = y * scale
 
         return result
-
 
 @export
 class EventPositionUncertainty(strax.Plugin):

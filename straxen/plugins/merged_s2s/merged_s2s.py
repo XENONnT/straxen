@@ -309,7 +309,7 @@ class MergedS2s(strax.OverlapWindowPlugin):
         )
 
         if self.use_uncertainty_weights:
-            name = f"position_contour_{self.default_reconstruction_algorithm}"
+            name = f"position_contour_area_{self.default_reconstruction_algorithm}"
             if name not in _peaklets.dtype.names:
                 raise ValueError(f"{name} is not in the input peaklets dtype")
 
