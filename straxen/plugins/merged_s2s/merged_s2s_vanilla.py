@@ -123,7 +123,7 @@ class MergedS2sVanilla(strax.OverlapWindowPlugin):
     )
 
     peak_merge_gof_threshold = straxen.URLConfig(
-        default=((2.5, 1.0), (5.625, 0.4)),  # The same as in peaklet plugin
+        default=((2.65625, 0.97), (5.625, 0.24)),  # The same as in peaklet plugin
         infer_type=False,
         help=(
             "Natural breaks goodness of fit/split threshold to split "
