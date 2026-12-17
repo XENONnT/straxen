@@ -11,27 +11,6 @@ import straxen
 export, __all__ = strax.exporter()
 
 
-@straxen.URLConfig.register("peak-split-gof")
-def _peak_split_gof(sr):
-    """Return the natural-breaks curves for the selected science run."""
-    s2 = ((2.65625, 0.97), (5.625, 0.24)) if sr == "sr3" else ((2.5, 1.0), (5.625, 0.4))
-    return None, ((0.5, 1.0), (6.0, 0.4)), s2
-
-
-class _PeakletScienceRun(straxen.URLConfig):
-    def validate(self, config, run_id=None, run_defaults=None, set_defaults=True):
-        super().validate(config, run_id, run_defaults, set_defaults)
-        sr = config[self.name]
-        # Without cutax an unregistered URL is a literal string. Track the fallback
-        # separately so a later cutax-enabled context cannot reuse those peaklets.
-        if (
-            isinstance(sr, str)
-            and sr.startswith("science_run://")
-            and self.url_to_ast(sr)[0] is None
-        ):
-            config[self.name] = "unknown"
-
-
 @export
 class Peaklets(strax.Plugin):
     """
@@ -67,7 +46,7 @@ class Peaklets(strax.Plugin):
     # This would not harm memory usage, because we rechunk on load
     chunk_target_size_mb = 2000
 
-    __version__ = "1.2.4"
+    __version__ = "1.2.2"
 
     peaklet_gap_threshold = straxen.URLConfig(
         default=700, infer_type=False, help="No hits for this many ns triggers a new peak"
@@ -87,24 +66,16 @@ class Peaklets(strax.Plugin):
         help="Minimum number of contributing PMTs needed to define a peak",
     )
 
-    sr = _PeakletScienceRun(
-        # FUSE rewrites this URL to use the corrections run for simulations.
-        default="science_run://plugin.run_id?&phase=False",
-        help="Science run for peak splitting. Without cutax, set sr='sr3' to use the SR3 curve.",
-    )
-
     peak_split_gof_threshold = straxen.URLConfig(
         # See https://xe1t-wiki.lngs.infn.it/doku.php?id=
         # xenon:xenonnt:analysis:strax_clustering_classification
         # #natural_breaks_splitting
         # for more information
-        default="peak-split-gof://plugin.sr",
-        cache=True,
+        default=(None, ((0.5, 1.0), (6.0, 0.4)), ((2.65625, 0.97), (5.625, 0.24))),  # Reserved
         infer_type=False,
         help=(
             "Natural breaks goodness of fit/split threshold to split "
-            "a peak. Specify as tuples of (log10(area), threshold). "
-            "Explicit curves override the science-run selection."
+            "a peak. Specify as tuples of (log10(area), threshold)."
         ),
     )
 
