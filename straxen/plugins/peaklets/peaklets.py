@@ -71,7 +71,7 @@ class Peaklets(strax.Plugin):
         # xenon:xenonnt:analysis:strax_clustering_classification
         # #natural_breaks_splitting
         # for more information
-        default=(None, ((0.5, 1.0), (6.0, 0.4)), ((2.5, 1.0), (5.625, 0.4))),  # Reserved
+        default=(None, ((0.5, 1.0), (6.0, 0.4)), ((2.65625, 0.97), (5.625, 0.24))),  # Reserved
         infer_type=False,
         help=(
             "Natural breaks goodness of fit/split threshold to split "
