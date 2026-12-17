@@ -12,26 +12,24 @@ export, __all__ = strax.exporter()
 
 
 @straxen.URLConfig.register("peak-split-gof")
-def _peak_split_gof(run_id, sr=None):
-    """Return the natural-breaks curves for a run, with an optional science-run override."""
-    # SR3 starts at 087209. Close this interval when the next science run starts.
-    if sr is None:
-        sr3 = str(run_id).isdecimal() and int(run_id) >= 87209
-    else:
-        sr3 = sr == "sr3"
-    # The SR3 low-area plateau meets the original S2 curve at 10**2.65625 PE.
-    s2 = ((2.65625, 0.97), (5.625, 0.24)) if sr3 else ((2.5, 1.0), (5.625, 0.4))
+def _peak_split_gof(sr):
+    """Return the natural-breaks curves for the selected science run."""
+    s2 = ((2.65625, 0.97), (5.625, 0.24)) if sr == "sr3" else ((2.5, 1.0), (5.625, 0.4))
     return None, ((0.5, 1.0), (6.0, 0.4)), s2
 
 
-class _PeakSplitThreshold(straxen.URLConfig):
+class _PeakletScienceRun(straxen.URLConfig):
     def validate(self, config, run_id=None, run_defaults=None, set_defaults=True):
-        run_defaults = run_defaults or {}
-        sr = config.get("sr", run_defaults.get("sr"))
-        if isinstance(sr, str) and "://" not in sr:
-            # Track a literal science-run override as its curve. Explicit thresholds win.
-            run_defaults = {self.name: _peak_split_gof(run_id, sr), **run_defaults}
         super().validate(config, run_id, run_defaults, set_defaults)
+        sr = config[self.name]
+        # Without cutax an unregistered URL is a literal string. Track the fallback
+        # separately so a later cutax-enabled context cannot reuse those peaklets.
+        if (
+            isinstance(sr, str)
+            and sr.startswith("science_run://")
+            and self.url_to_ast(sr)[0] is None
+        ):
+            config[self.name] = "unknown"
 
 
 @export
@@ -69,7 +67,7 @@ class Peaklets(strax.Plugin):
     # This would not harm memory usage, because we rechunk on load
     chunk_target_size_mb = 2000
 
-    __version__ = "1.2.3"
+    __version__ = "1.2.4"
 
     peaklet_gap_threshold = straxen.URLConfig(
         default=700, infer_type=False, help="No hits for this many ns triggers a new peak"
@@ -89,19 +87,18 @@ class Peaklets(strax.Plugin):
         help="Minimum number of contributing PMTs needed to define a peak",
     )
 
-    sr = straxen.URLConfig(
-        # Shared with cutax. A literal science-run label overrides the run-ID selection.
+    sr = _PeakletScienceRun(
+        # FUSE rewrites this URL to use the corrections run for simulations.
         default="science_run://plugin.run_id?&phase=False",
-        track=False,  # The selected peak_split_gof_threshold is tracked.
-        help="Optional science-run override for the peaklet split threshold.",
+        help="Science run for peak splitting. Without cutax, set sr='sr3' to use the SR3 curve.",
     )
 
-    peak_split_gof_threshold = _PeakSplitThreshold(
+    peak_split_gof_threshold = straxen.URLConfig(
         # See https://xe1t-wiki.lngs.infn.it/doku.php?id=
         # xenon:xenonnt:analysis:strax_clustering_classification
         # #natural_breaks_splitting
         # for more information
-        default="peak-split-gof://plugin.run_id",
+        default="peak-split-gof://plugin.sr",
         cache=True,
         infer_type=False,
         help=(

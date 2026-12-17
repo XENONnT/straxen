@@ -17,29 +17,39 @@ def test_xenonnt():
     st.search_field("time")
 
 
-def test_sr3_peak_split_threshold():
+def test_sr3_peak_split_threshold(monkeypatch):
     base = xenonnt(_database_init=False)
     base.set_config({"gain_model": (1.0,) * straxen.n_tpc_pmts, "hit_min_amplitude": 1})
     original = (None, ((0.5, 1.0), (6.0, 0.4)), ((2.5, 1.0), (5.625, 0.4)))
     linear = (None, original[1], ((2.65625, 0.97), (5.625, 0.24)))
 
-    # Reuse a single context across the boundary in both directions.
-    for run_id, expected in (
-        ("087208", original),
-        ("087209", linear),
-        ("054575", original),
-        ("087549", linear),
-    ):
+    monkeypatch.delitem(straxen.URLConfig._LOOKUP, "science_run", raising=False)
+    standalone = base.get_single_plugin("000001", "peaklets")
+    assert standalone.peak_split_gof_threshold == original
+
+    # Stand in for cutax, which is optional in straxen. Use the same context across SRs.
+    def science_run(run_id, phase=True):
+        assert phase is False
+        return {"000001": "sr3", "000002": "sr2"}[run_id]
+
+    monkeypatch.setitem(straxen.URLConfig._LOOKUP, "science_run", science_run)
+    base = base.new_context()
+    assert base.get_single_plugin("000001", "peaklets").lineage != standalone.lineage
+    for run_id, expected in (("000001", linear), ("000002", original), ("000001", linear)):
         assert base.get_single_plugin(run_id, "peaklets").peak_split_gof_threshold == expected
 
-    run_id = "087549"
-    candidate = base.get_single_plugin(run_id, "peaklets")
+    # FUSE substitutes the corrections run in the URL and keeps a dummy simulation ID.
+    sim = base.new_context(config={"sr": "science_run://000001?phase=False"})
+    assert sim.get_single_plugin("000002", "peaklets").peak_split_gof_threshold == linear
+
+    run_id = "000002"
     sr2 = base.new_context(config={"sr": "sr2"})
-    default = sr2.get_single_plugin(run_id, "peaklets")
-    assert default.peak_split_gof_threshold == original
-    assert default.lineage != candidate.lineage
     sr3 = base.new_context(config={"sr": "sr3"})
-    assert sr3.get_single_plugin("087208", "peaklets").peak_split_gof_threshold == linear
+    default = sr2.get_single_plugin(run_id, "peaklets")
+    candidate = sr3.get_single_plugin(run_id, "peaklets")
+    assert default.peak_split_gof_threshold == original
+    assert candidate.peak_split_gof_threshold == linear
+    assert default.lineage != candidate.lineage
     control = sr3.new_context(config={"peak_split_gof_threshold": original})
     assert control.get_single_plugin(run_id, "peaklets").peak_split_gof_threshold == original
 
