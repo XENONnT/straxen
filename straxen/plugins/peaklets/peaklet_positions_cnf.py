@@ -12,8 +12,9 @@ class PeakletPositionsCNF(PeakletPositionsBase):
     """Conditional Normalizing Flow for position reconstruction.
 
     This plugin reconstructs the position of peaklets using a conditional normalizing flow model.
-    It provides x and y coordinates of the reconstructed position, along with uncertainty contours
-    and uncertainty estimates in r and theta. For information on the model, see note_.
+    It provides x and y coordinates of the reconstructed position, the area of the uncertainty contour,
+    and uncertainty estimates in r and theta. The full uncertainty contours are computed internally but are not stored.
+    For information on the model, see note_.
 
     .. _note: https://xe1t-wiki.lngs.infn.it/doku.php?id=xenon:xenonnt:juehang:flow_posrec_proposal_sr2  # noqa: E501
 
@@ -27,7 +28,7 @@ class PeakletPositionsCNF(PeakletPositionsBase):
 
     """
 
-    __version__ = "0.0.1"
+    __version__ = "0.1.0"
     child_plugin = True
     algorithm = "cnf"
     provides = "peaklet_positions_cnf"
@@ -91,6 +92,35 @@ class PeakletPositionsCNF(PeakletPositionsBase):
 
         return theta_diff
 
+    @staticmethod
+    def reconstruct_positions(
+        area_per_channel,
+        cnf_pred_function,
+        n_top_pmts,
+        log_area_scale,
+        N_chunk_max,
+    ):
+        # Prepare input data for the flow model
+        area_per_channel_top = area_per_channel[:, :n_top_pmts]
+        total_top_areas = np.sum(area_per_channel_top, axis=1)
+
+        with np.errstate(divide="ignore", invalid="ignore"):
+            flow_data = np.concatenate(
+                [
+                    area_per_channel_top / total_top_areas[..., np.newaxis],
+                    np.log(total_top_areas[..., np.newaxis]) / log_area_scale,
+                ],
+                axis=1,
+            )
+
+        # Get position reconstruction
+        return PeakletPositionsCNF.prediction_loop(
+            flow_data,
+            cnf_pred_function,
+            n_top_pmts,
+            N_chunk_max,
+        )
+
     def infer_dtype(self):
         """Define the data type for the output.
 
@@ -114,11 +144,6 @@ class PeakletPositionsCNF(PeakletPositionsBase):
                 np.float32,
             ),
             (
-                ("Position uncertainty contour (cm)", f"position_contour_{self.algorithm}"),
-                np.float32,
-                (self.n_poly + 1, 2),
-            ),
-            (
                 (
                     "Area in position uncertainty contour (cm^2)",
                     f"position_contour_area_{self.algorithm}",
@@ -134,7 +159,8 @@ class PeakletPositionsCNF(PeakletPositionsBase):
         dtype += strax.time_fields
         return dtype
 
-    def vectorized_prediction_chunk(self, flow_condition):
+    @staticmethod
+    def vectorized_prediction_chunk(flow_condition, cnf_pred_function, n_top_pmts, N_chunk_max):
         """Compute predictions for a chunk of data.
 
         Args:
@@ -146,15 +172,16 @@ class PeakletPositionsCNF(PeakletPositionsBase):
 
         """
         N_entries = flow_condition.shape[0]
-        if N_entries > self.N_chunk_max:
+        if N_entries > N_chunk_max:
             raise ValueError("Chunk greater than max size")
         else:
-            inputs = np.zeros((self.N_chunk_max, self.n_top_pmts + 1))
+            inputs = np.zeros((N_chunk_max, n_top_pmts + 1))
             inputs[:N_entries] = flow_condition
-            xy, contour = self.cnf_pred_function(inputs)
+            xy, contour = cnf_pred_function(inputs)
             return xy[:N_entries], contour[:N_entries]
 
-    def prediction_loop(self, flow_condition):
+    @staticmethod
+    def prediction_loop(flow_condition, cnf_pred_function, n_top_pmts, N_chunk_max):
         """Compute predictions for arbitrary-size inputs using a loop.
 
         Args:
@@ -166,22 +193,30 @@ class PeakletPositionsCNF(PeakletPositionsBase):
 
         """
         N_entries = flow_condition.shape[0]
-        if N_entries <= self.N_chunk_max:
-            return self.vectorized_prediction_chunk(flow_condition)
-        N_chunks = N_entries // self.N_chunk_max
+        if N_entries <= N_chunk_max:
+            return PeakletPositionsCNF.vectorized_prediction_chunk(
+                flow_condition, cnf_pred_function, n_top_pmts, N_chunk_max
+            )
+        N_chunks = N_entries // N_chunk_max
 
         xy_list = []
         contour_list = []
         for i in range(N_chunks):
-            xy, contour = self.vectorized_prediction_chunk(
-                flow_condition[i * self.N_chunk_max : (i + 1) * self.N_chunk_max]
+            xy, contour = PeakletPositionsCNF.vectorized_prediction_chunk(
+                flow_condition[i * N_chunk_max : (i + 1) * N_chunk_max],
+                cnf_pred_function,
+                n_top_pmts,
+                N_chunk_max,
             )
             xy_list.append(xy)
             contour_list.append(contour)
 
-        if N_chunks * self.N_chunk_max < N_entries:
-            xy, contour = self.vectorized_prediction_chunk(
-                flow_condition[(i + 1) * self.N_chunk_max :]
+        if N_chunks * N_chunk_max < N_entries:
+            xy, contour = PeakletPositionsCNF.vectorized_prediction_chunk(
+                flow_condition[(i + 1) * N_chunk_max :],
+                cnf_pred_function,
+                n_top_pmts,
+                N_chunk_max,
             )
             xy_list.append(xy)
             contour_list.append(contour)
@@ -226,27 +261,20 @@ class PeakletPositionsCNF(PeakletPositionsBase):
             # Nothing to do, and .predict crashes on empty arrays
             return result
 
-        # Prepare input data for the flow model
-        area_per_channel_top = peaklets["area_per_channel"][peaklet_mask, : self.n_top_pmts]
-        total_top_areas = np.sum(area_per_channel_top, axis=1)
-        with np.errstate(divide="ignore", invalid="ignore"):
-            flow_data = np.concatenate(
-                [
-                    area_per_channel_top / total_top_areas[..., np.newaxis],
-                    np.log(total_top_areas[..., np.newaxis]) / self.log_area_scale,
-                ],
-                axis=1,
-            )
-
         # Get position reconstruction
-        xy, contours = self.prediction_loop(flow_data)
+        xy, contours = self.reconstruct_positions(
+            peaklets["area_per_channel"][peaklet_mask],
+            self.cnf_pred_function,
+            self.n_top_pmts,
+            self.log_area_scale,
+            self.N_chunk_max,
+        )
 
         # Write output to the result array
         result[f"x_{self.algorithm}"][peaklet_mask] = xy[:, 0]
         result[f"y_{self.algorithm}"][peaklet_mask] = xy[:, 1]
-        result[f"position_contour_{self.algorithm}"][peaklet_mask] = contours
         result[f"position_contour_area_{self.algorithm}"][peaklet_mask] = self.polygon_area(
-            result[f"position_contour_{self.algorithm}"][peaklet_mask]
+            np.asarray(contours, dtype=np.float32)
         )
 
         # Calculate uncertainties in r and theta
