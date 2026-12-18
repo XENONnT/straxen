@@ -119,7 +119,7 @@ class PeakletPositionsCNF(PeakletPositionsBase):
             cnf_pred_function,
             n_top_pmts,
             N_chunk_max,
-            )
+        )
 
     def infer_dtype(self):
         """Define the data type for the output.
@@ -160,9 +160,7 @@ class PeakletPositionsCNF(PeakletPositionsBase):
         return dtype
 
     @staticmethod
-    def vectorized_prediction_chunk(
-        flow_condition, cnf_pred_function, n_top_pmts, N_chunk_max
-    ):
+    def vectorized_prediction_chunk(flow_condition, cnf_pred_function, n_top_pmts, N_chunk_max):
         """Compute predictions for a chunk of data.
 
         Args:
@@ -183,9 +181,7 @@ class PeakletPositionsCNF(PeakletPositionsBase):
             return xy[:N_entries], contour[:N_entries]
 
     @staticmethod
-    def prediction_loop(
-        flow_condition, cnf_pred_function, n_top_pmts, N_chunk_max
-    ):
+    def prediction_loop(flow_condition, cnf_pred_function, n_top_pmts, N_chunk_max):
         """Compute predictions for arbitrary-size inputs using a loop.
 
         Args:
@@ -199,8 +195,8 @@ class PeakletPositionsCNF(PeakletPositionsBase):
         N_entries = flow_condition.shape[0]
         if N_entries <= N_chunk_max:
             return PeakletPositionsCNF.vectorized_prediction_chunk(
-                       flow_condition, cnf_pred_function, n_top_pmts, N_chunk_max
-                   )
+                flow_condition, cnf_pred_function, n_top_pmts, N_chunk_max
+            )
         N_chunks = N_entries // N_chunk_max
 
         xy_list = []

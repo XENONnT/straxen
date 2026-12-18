@@ -57,19 +57,19 @@ class EventPositionContour(strax.Plugin):
         infer_type=False,
         help="Maximum size of chunk for vectorised JAX function",
     )
-    
+
     sig = straxen.URLConfig(
         default=0.393,
         infer_type=False,
         help="Confidence level of contour",
     )
-    
+
     log_area_scale = straxen.URLConfig(
         default=10,
         infer_type=False,
         help="Scaling parameter for log area",
     )
-    
+
     cnf_pred_function = straxen.URLConfig(
         default=(
             "jax://resource://xedocs://posrec_models"
@@ -78,13 +78,13 @@ class EventPositionContour(strax.Plugin):
         ),
         help="Compiled JAX function",
     )
-    
+
     n_top_pmts = straxen.URLConfig(
         default=straxen.n_top_pmts,
         infer_type=False,
         help="Number of top PMTs",
     )
-    
+
     min_reconstruction_area = straxen.URLConfig(
         help="Skip reconstruction if area (PE) is less than this",
         default=0,
@@ -211,9 +211,8 @@ class EventPositionContour(strax.Plugin):
 
         # Reconstruct contours for main and alt S2s in batches
         for type_ in ["s2", "alt_s2"]:
-            mask = (
-                (events[f"{type_}_index"] != -1)
-                & (events[f"{type_}_area"] > self.min_reconstruction_area)
+            mask = (events[f"{type_}_index"] != -1) & (
+                events[f"{type_}_area"] > self.min_reconstruction_area
             )
 
             if not np.any(mask):
@@ -231,26 +230,21 @@ class EventPositionContour(strax.Plugin):
             result[f"{type_}_y_cnf_reconstructed"][mask] = xy[:, 1]
 
             result[f"{type_}_position_contour_cnf"][mask] = contours
-            result[f"{type_}_position_contour_area_cnf"][mask] = (
-                PeakletPositionsCNF.polygon_area(
-                    result[f"{type_}_position_contour_cnf"][mask]
-                )
+            result[f"{type_}_position_contour_area_cnf"][mask] = PeakletPositionsCNF.polygon_area(
+                result[f"{type_}_position_contour_cnf"][mask]
             )
 
         # Apply field distortion correction to main S2 contours
-        s2_mask = (
-            (events["s2_index"] != -1)
-            & (events["s2_area"] > self.min_reconstruction_area)
-        )
+        s2_mask = (events["s2_index"] != -1) & (events["s2_area"] > self.min_reconstruction_area)
 
         if self.use_fdc_for_contour:
             for event_i in np.flatnonzero(s2_mask):
                 event = events[event_i]
-        
+
                 contour = result["s2_position_contour_cnf"][event_i]
                 x = event["s2_x_cnf"]
                 y = event["s2_y_cnf"]
-        
+
                 # Apply full field distortion correction
                 contour_plus_xy = np.concatenate(
                     [
@@ -273,43 +267,29 @@ class EventPositionContour(strax.Plugin):
 
                 delta_r = self.map(contour_with_z)
 
-                scale = (
-                    delta_r
-                    / np.linalg.norm(contour_with_z[:, :2], axis=1)
-                    + 1
-                )
+                scale = delta_r / np.linalg.norm(contour_with_z[:, :2], axis=1) + 1
 
-                scaled_2d_contour = (
-                    contour_with_z[:, :2] * scale[:, np.newaxis]
-                )
+                scaled_2d_contour = contour_with_z[:, :2] * scale[:, np.newaxis]
 
-                result["position_contour_cnf_fdc"][event_i] = (
-                    scaled_2d_contour[:-1]
-                )
+                result["position_contour_cnf_fdc"][event_i] = scaled_2d_contour[:-1]
                 result["x_cnf_fdc"][event_i] = scaled_2d_contour[-1, 0]
                 result["y_cnf_fdc"][event_i] = scaled_2d_contour[-1, 1]
 
         else:
             scale = (
-                events["r_field_distortion_correction"][s2_mask]
-                / events["r_naive"][s2_mask]
-                + 1
-            )
-        
-            result["position_contour_cnf_fdc"][s2_mask] = (
-                result["s2_position_contour_cnf"][s2_mask]
-                * scale[:, np.newaxis, np.newaxis]
-            )
-        
-            result["x_cnf_fdc"][s2_mask] = (
-                events["s2_x_cnf"][s2_mask] * scale
-            )
-        
-            result["y_cnf_fdc"][s2_mask] = (
-                events["s2_y_cnf"][s2_mask] * scale
+                events["r_field_distortion_correction"][s2_mask] / events["r_naive"][s2_mask] + 1
             )
 
+            result["position_contour_cnf_fdc"][s2_mask] = (
+                result["s2_position_contour_cnf"][s2_mask] * scale[:, np.newaxis, np.newaxis]
+            )
+
+            result["x_cnf_fdc"][s2_mask] = events["s2_x_cnf"][s2_mask] * scale
+
+            result["y_cnf_fdc"][s2_mask] = events["s2_y_cnf"][s2_mask] * scale
+
         return result
+
 
 @export
 class EventPositionUncertainty(strax.Plugin):
