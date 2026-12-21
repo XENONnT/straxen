@@ -17,12 +17,10 @@ class PeaksHighEnergy(PeaksVanilla):
     child_ends_with = "_he"
 
     def infer_dtype(self):
-        return strax.merged_dtype(
-            (
-                self.deps["peaklets_he"].dtype_for("peaklets"),
-                self.deps["merged_s2s_he"].indicator_dtype,
-            )
-        )
+        return strax.merged_dtype((
+            self.deps["peaklets_he"].dtype_for("peaklets"),
+            self.deps["merged_s2s_he"].indicator_dtype,
+        ))
 
     def compute(self, peaklets_he, merged_s2s_he):
         indicator_dtype = self.deps["merged_s2s_he"].indicator_dtype

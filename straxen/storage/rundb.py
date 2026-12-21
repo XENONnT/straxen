@@ -140,13 +140,11 @@ class RunDB(strax.StorageFrontend):
             for host_alias, regex in self.userdisks.items():
                 if re.match(regex, self.hostname):
                     self.backends.append(RucioLocalBackend(self.rucio_path))
-                    self.available_query.append(
-                        {
-                            "host": "rucio-catalogue",
-                            "location": host_alias,
-                            "status": "transferred",
-                        }
-                    )
+                    self.available_query.append({
+                        "host": "rucio-catalogue",
+                        "location": host_alias,
+                        "status": "transferred",
+                    })
 
     def _data_query(self, key):
         """Return MongoDB query for data field matching key."""

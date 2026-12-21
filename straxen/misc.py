@@ -68,12 +68,10 @@ def dataframe_to_wiki(df, float_digits=5, title="Awesome table", force_int: ty.T
     for _, row in df.iterrows():
         table += (
             "| "
-            + " | ".join(
-                [
-                    str(int(x) if i in force_int else format_float(x))
-                    for i, x in enumerate(row.values.tolist())
-                ]
-            )
+            + " | ".join([
+                str(int(x) if i in force_int else format_float(x))
+                for i, x in enumerate(row.values.tolist())
+            ])
             + " |\n"
         )
     return table
@@ -203,13 +201,11 @@ class TimeWidgets:
         self._time_zone_widget = self._create_time_zone_widget()
         self._created_widgets = True
 
-        return widgets.VBox(
-            [
-                widgets.HBox([self._time_zone_widget, widgets.HTML(value="ns:")]),
-                self._start_widget,
-                self._end_widget,
-            ]
-        )
+        return widgets.VBox([
+            widgets.HBox([self._time_zone_widget, widgets.HTML(value="ns:")]),
+            self._start_widget,
+            self._end_widget,
+        ])
 
     def get_start_end(self):
         """Returns start and end time of the specfied time interval in nano- seconds utc unix
@@ -291,11 +287,12 @@ class TimeWidgets:
 
 @strax.Context.add_method
 def extract_latest_comment(self):
-    """Extract the latest comment in the runs-database. This just adds info to st.runs.
+    """Extract the latest comment in the runs-database.
 
-    Example:
-        st.extract_latest_comment()
-        st.select_runs(available=('raw_records'))
+    This just adds info to st.runs.
+        Example:
+            st.extract_latest_comment()
+            st.select_runs(available=('raw_records'))
 
     """
     if self.runs is None or "comments" not in self.runs.keys():

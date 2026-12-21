@@ -110,8 +110,9 @@ common_config_vanilla = {
 
 
 def find_rucio_local_path(include_rucio_local, _rucio_local_path):
-    """Check the hostname to determine which rucio local path to use. Note that access to
-    /dali/lgrandi/rucio/ is possible only if you are on dali compute node or login node.
+    """Check the hostname to determine which rucio local path to use.
+
+    Note that access to /dali/lgrandi/rucio/ is possible only if you are on dali compute node or login node.
 
     :param include_rucio_local: add the rucio local storage frontend. This is only needed if one
         wants to do a fuzzy search in the data the runs database is out of sync with rucio
@@ -222,14 +223,12 @@ def xenonnt(
         # Register the peak-only version
         st.register(straxen.PeakPositionsCNFPeakOnly)
 
-    st.register(
-        [
-            straxen.DAQReader,
-            straxen.LEDCalibration,
-            straxen.LEDAfterpulseProcessing,
-            straxen.nVeto_reflectivity,
-        ]
-    )
+    st.register([
+        straxen.DAQReader,
+        straxen.LEDCalibration,
+        straxen.LEDAfterpulseProcessing,
+        straxen.nVeto_reflectivity,
+    ])
 
     if _auto_append_rucio_local:
         include_rucio_local, _rucio_local_path = find_rucio_local_path(
@@ -397,23 +396,19 @@ def xenonnt_online(
 
 def xenonnt_led(**kwargs):
     st = xenonnt_online(**kwargs)
-    st.set_context_config(
-        {
-            "check_available": ("raw_records", "led_calibration"),
-            "free_options": list(common_config.keys()),
-        }
-    )
+    st.set_context_config({
+        "check_available": ("raw_records", "led_calibration"),
+        "free_options": list(common_config.keys()),
+    })
     # Return a new context with only raw_records and led_calibration registered
     st = st.new_context(replace=True, config=st.config, storage=st.storage, **st.context_config)
-    st.register(
-        [
-            straxen.DAQReader,
-            straxen.LEDCalibration,
-            straxen.nVETORecorder,
-            straxen.nVETOPulseProcessing,
-            straxen.nVETOHitlets,
-            straxen.nVetoExtTimings,
-        ]
-    )
+    st.register([
+        straxen.DAQReader,
+        straxen.LEDCalibration,
+        straxen.nVETORecorder,
+        straxen.nVETOPulseProcessing,
+        straxen.nVETOHitlets,
+        straxen.nVetoExtTimings,
+    ])
     st.set_config({"coincidence_level_recorder_nv": 1})
     return st
