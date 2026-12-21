@@ -288,8 +288,7 @@ def _event_display(
     if ax_ev is not None:
         ax_ev.tick_params(axis="x", rotation=0)
     title = (
-        f"Run {run_id}. Time "
-        f"{str(event['time'])[:-9]}.{str(event['time'])[-9:]}\n"
+        f"Run {run_id}. Time "  f"{str(event['time'])[:-9]}.{str(event['time'])[-9:]}\n"
         f"{datetime.fromtimestamp(event['time'] / 1e9, tz=pytz.utc)}"
     )
     plt.suptitle(title, y=0.95)

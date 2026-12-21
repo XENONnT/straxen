@@ -1,6 +1,5 @@
-"""
-Restrax: Rechunking live data
-=============================================
+"""Restrax: Rechunking live data =============================================
+
 How to use
 ----------------
     <activate conda environment>
@@ -10,6 +9,7 @@ How to use
 
 For more info, see the documentation:
 https://straxen.readthedocs.io/en/latest/scripts.html
+
 """
 
 __version__ = "0.3.1"
@@ -248,9 +248,7 @@ def run_process_per_run_supervisor(args: argparse.Namespace) -> None:
 
 
 class ReStrax(daq_core.DataBases):
-    """
-    Restrax: rechunking the data from bootstrax and prepare it for admix/rucio
-    """
+    """Restrax: rechunking the data from bootstrax and prepare it for admix/rucio."""
 
     # Typing is important because of the overwrite_settings
     log: logging.Logger
@@ -297,21 +295,17 @@ class ReStrax(daq_core.DataBases):
     is_heavy_rate_mbs: ty.Union[int, float] = 50  # MB/s
 
     # Default compressors / target sizes. Fn matches the datatype to the keys in the dict to get the
-    target_compressor: ty.Mapping = immutabledict.immutabledict(
-        {
-            "peak*": "zstd",
-            "_raw_record_compressor_light": "bz2",
-            "_raw_record_compressor_heavy": "zstd",
-            "_other": None,  # use the default compressor
-        }
-    )
-    target_size: ty.Mapping = immutabledict.immutabledict(
-        {
-            "peak*": 1_500,
-            "_other": 1_500,
-            "_raw_records": 5_000,
-        }
-    )
+    target_compressor: ty.Mapping = immutabledict.immutabledict({
+        "peak*": "zstd",
+        "_raw_record_compressor_light": "bz2",
+        "_raw_record_compressor_heavy": "zstd",
+        "_other": None,  # use the default compressor
+    })
+    target_size: ty.Mapping = immutabledict.immutabledict({
+        "peak*": 1_500,
+        "_other": 1_500,
+        "_raw_records": 5_000,
+    })
 
     # Prevent using more than this much MB when doing data validation
     max_compare_buffer_mb: ty.Union[float, int] = 5000
@@ -404,14 +398,12 @@ class ReStrax(daq_core.DataBases):
                 if run_id != first_run:
                     continue
                 self.log.info(f"Do {folder}")
-                data_docs.append(
-                    {
-                        "host": self.hostname,
-                        "location": os.path.join(self.read_from, folder),
-                        "type": data_type,
-                        "linage_hash": lineage,
-                    }
-                )
+                data_docs.append({
+                    "host": self.hostname,
+                    "location": os.path.join(self.read_from, folder),
+                    "type": data_type,
+                    "linage_hash": lineage,
+                })
         if not len(data_docs):
             return None
         run_doc = self.run_coll.find_one({"number": int(first_run)}, projection=projection)
@@ -481,7 +473,6 @@ class ReStrax(daq_core.DataBases):
 
     def set_restrax_failed(self, run_doc: dict, reason: str) -> None:
         """Update the rundoc with the restrax fail state."""
-
         update = {
             "restrax.state": "failed",
             "restrax.ended": now(),
@@ -713,7 +704,6 @@ class ReStrax(daq_core.DataBases):
         :param data_doc: data document
 
         """
-
         # Skipp all when in bypass mode - don't log messages for each data_doc separately
         if self.is_in_bypass_mode:
             return True

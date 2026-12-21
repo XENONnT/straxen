@@ -22,20 +22,16 @@ class TestComputePeakBasics(unittest.TestCase):
         self.n_top = self.st.config.get("n_top_pmts", 2)
 
         # Make sure that the check is on. Otherwise we cannot test it.
-        self.st.set_config(
-            {
-                "n_top_pmts": self.n_top,
-                "check_peak_sum_area_rtol": R_TOL_DEFAULT,
-            }
-        )
+        self.st.set_config({
+            "n_top_pmts": self.n_top,
+            "check_peak_sum_area_rtol": R_TOL_DEFAULT,
+        })
         self.peaks_basics = self.st.get_single_plugin(run_id, "peak_basics")
         self.peaklet_classification = self.st.get_single_plugin(run_id, "peaklet_classification")
-        self.dtype = strax.merged_dtype(
-            (
-                np.dtype(strax.peak_dtype(n_channels=self.n_top + 1, n_sum_wv_samples=10)),
-                self.peaklet_classification.dtype_for("peaklet_classification"),
-            )
-        )
+        self.dtype = strax.merged_dtype((
+            np.dtype(strax.peak_dtype(n_channels=self.n_top + 1, n_sum_wv_samples=10)),
+            self.peaklet_classification.dtype_for("peaklet_classification"),
+        ))
 
     @settings(deadline=None)
     @given(

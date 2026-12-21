@@ -6,8 +6,9 @@ export, __all__ = strax.exporter()
 
 @export
 class EventShadow(strax.Plugin):
-    """This plugin can calculate shadow for main S1 and main S2 in events. It also gives the
-    position information of the previous peaks.
+    """This plugin can calculate shadow for main S1 and main S2 in events.
+
+    It also gives the position information of the previous peaks.
 
     References:
         * v0.1.4 reference: xenon:xenonnt:ac:prediction:shadow_ambience
@@ -25,89 +26,75 @@ class EventShadow(strax.Plugin):
             # previous S2 can cast both time & position shadow
             for key in ["s1_time_shadow", "s2_time_shadow", "s2_position_shadow"]:
                 type_str, tp_desc, _ = key.split("_")
-                dtype.append(
+                dtype.append((
                     (
                         (
-                            (
-                                f"Largest {tp_desc} shadow casting from previous {type_str} to"
-                                f" {main_peak_desc} [PE/ns]"
-                            ),
-                            f"{main_peak}shadow_{key}",
+                            f"Largest {tp_desc} shadow casting from previous {type_str} to"
+                            f" {main_peak_desc} [PE/ns]"
                         ),
-                        np.float32,
-                    )
-                )
-                dtype.append(
-                    (
-                        (
-                            (
-                                f"Time difference from the previous {type_str} casting largest"
-                                f" {tp_desc} shadow to {main_peak_desc} [ns]"
-                            ),
-                            f"{main_peak}dt_{key}",
-                        ),
-                        np.int64,
-                    )
-                )
-                # Only previous S2 peaks have (x,y)
-                if "s2" in key:
-                    dtype.append(
-                        (
-                            (
-                                (
-                                    f"X of previous s2 peak casting largest {tp_desc} shadow on"
-                                    f" {main_peak_desc} [cm]"
-                                ),
-                                f"{main_peak}x_{key}",
-                            ),
-                            np.float32,
-                        )
-                    )
-                    dtype.append(
-                        (
-                            (
-                                (
-                                    f"Y of previous s2 peak casting largest {tp_desc} shadow on"
-                                    f" {main_peak_desc} [cm]"
-                                ),
-                                f"{main_peak}y_{key}",
-                            ),
-                            np.float32,
-                        )
-                    )
-                # Only time shadow gives the nearest large peak
-                if "time" in key:
-                    dtype.append(
-                        (
-                            (
-                                (f"The nearest previous large {type_str} to {main_peak_desc} [ns]"),
-                                f"{main_peak}nearest_{type_str}",
-                            ),
-                            np.float32,
-                        )
-                    )
-                    dtype.append(
-                        (
-                            (
-                                (
-                                    f"Time difference from the nearest previous large {type_str} to"
-                                    f" {main_peak_desc} [ns]"
-                                ),
-                                f"{main_peak}nearest_dt_{type_str}",
-                            ),
-                            np.int64,
-                        )
-                    )
-            # Also record the PDF of HalfCauchy when calculating S2 position shadow
-            dtype.append(
-                (
-                    (
-                        f"PDF describing correlation between previous s2 and {main_peak_desc}",
-                        f"{main_peak}pdf_s2_position_shadow",
+                        f"{main_peak}shadow_{key}",
                     ),
                     np.float32,
-                )
-            )
+                ))
+                dtype.append((
+                    (
+                        (
+                            f"Time difference from the previous {type_str} casting largest"
+                            f" {tp_desc} shadow to {main_peak_desc} [ns]"
+                        ),
+                        f"{main_peak}dt_{key}",
+                    ),
+                    np.int64,
+                ))
+                # Only previous S2 peaks have (x,y)
+                if "s2" in key:
+                    dtype.append((
+                        (
+                            (
+                                f"X of previous s2 peak casting largest {tp_desc} shadow on"
+                                f" {main_peak_desc} [cm]"
+                            ),
+                            f"{main_peak}x_{key}",
+                        ),
+                        np.float32,
+                    ))
+                    dtype.append((
+                        (
+                            (
+                                f"Y of previous s2 peak casting largest {tp_desc} shadow on"
+                                f" {main_peak_desc} [cm]"
+                            ),
+                            f"{main_peak}y_{key}",
+                        ),
+                        np.float32,
+                    ))
+                # Only time shadow gives the nearest large peak
+                if "time" in key:
+                    dtype.append((
+                        (
+                            (f"The nearest previous large {type_str} to {main_peak_desc} [ns]"),
+                            f"{main_peak}nearest_{type_str}",
+                        ),
+                        np.float32,
+                    ))
+                    dtype.append((
+                        (
+                            (
+                                f"Time difference from the nearest previous large {type_str} to"
+                                f" {main_peak_desc} [ns]"
+                            ),
+                            f"{main_peak}nearest_dt_{type_str}",
+                        ),
+                        np.int64,
+                    ))
+            # Also record the PDF of HalfCauchy when calculating S2 position shadow
+            dtype.append((
+                (
+                    f"PDF describing correlation between previous s2 and {main_peak_desc}",
+                    f"{main_peak}pdf_s2_position_shadow",
+                ),
+                np.float32,
+            ))
         dtype += strax.time_fields
         return dtype
 
