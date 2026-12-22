@@ -428,7 +428,7 @@ class DAQReader(strax.Plugin):
 
 
 @numba.njit(nogil=True)
-def count_by_detector_and_get_dt(
+def _count_records_by_detector(
     records,
     channel_to_detector,
     counts,
@@ -441,23 +441,22 @@ def count_by_detector_and_get_dt(
     `ValueError`.
 
     """
-    for i in range(len(records)):
-        ch = records[i]["channel"]
+    for record in range(len(records)):
+        channel = records[record]["channel"]
 
-        if ch < 0 or ch >= len(channel_to_detector):
+        if channel < 0 or channel >= len(channel_to_detector):
             raise ValueError("Bad data from DAQ: data in unknown channel")
 
-        d = channel_to_detector[ch]
+        detector_i = channel_to_detector[channel]
 
-        if d < 0:
+        if detector_i < 0:
             raise ValueError("Bad data from DAQ: data in unknown channel")
 
-        counts[d] += 1
+        counts[detector_i] += 1
 
-        # This becomes exactly output[d]["dt"][0]
-        if not detector_seen[d]:
-            detector_dt[d] = records[i]["dt"]
-            detector_seen[d] = True
+        if not detector_seen[detector_i]:
+            detector_dt[detector_i] = record["dt"]
+            detector_seen[detector_i] = True
 
 
 def _make_channel_to_detector(channel_map):
@@ -564,7 +563,7 @@ def split_channel_ranges_from_parts(
     # detector.
     for x in parts:
         if x is not None:
-            count_by_detector_and_get_dt(
+            _count_records_by_detector(
                 x,
                 channel_to_detector,
                 counts,
