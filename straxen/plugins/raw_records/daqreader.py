@@ -438,8 +438,8 @@ def _count_records_by_detector(
     `ValueError`.
 
     """
-    for record in range(len(records)):
-        channel = records[record]["channel"]
+    for record_i in range(len(records)):
+        channel = records[record_i]["channel"]
 
         if channel < 0 or channel >= len(channel_to_detector):
             raise ValueError("Bad data from DAQ: data in unknown channel")
@@ -452,7 +452,7 @@ def _count_records_by_detector(
         counts[detector_i] += 1
 
         if not detector_seen[detector_i]:
-            detector_dt[detector_i] = record["dt"]
+            detector_dt[detector_i] = records[record_i]["dt"]
             detector_seen[detector_i] = True
 
 
