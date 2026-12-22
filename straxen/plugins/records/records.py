@@ -5,6 +5,7 @@ import numpy as np
 
 import strax
 import straxen
+import strax.processing.pulse_processing as pulse_processing
 
 export, __all__ = strax.exporter()
 __all__.extend(["NO_PULSE_COUNTS"])
@@ -168,7 +169,8 @@ class PulseProcessing(strax.Plugin):
 
         # Throw away any non-TPC records; this should only happen for XENON1T
         # converted data
-        raw_records = raw_records[raw_records["channel"] < self.n_tpc_pmts]
+        if len(raw_records) and raw_records["channel"].max() >= self.n_tpc_pmts:
+            raw_records = raw_records[raw_records["channel"] < self.n_tpc_pmts]
 
         # Convert everything to the records data type -- adds extra fields.
         r = strax.raw_to_records(raw_records)
@@ -214,14 +216,20 @@ class PulseProcessing(strax.Plugin):
         if len(r):
             # Find hits
             # -- before filtering,since this messes with the with the S/N
-            hits = strax.find_hits(r, min_amplitude=self.hit_thresholds)
+            hits = find_hits_compact(r, min_amplitude=self.hit_thresholds)
 
             if self.pmt_pulse_filter:
                 # Filter to concentrate the PMT pulses
                 strax.filter_records(r, np.array(self.pmt_pulse_filter))
 
             le, re = self.save_outside_hits
-            r = strax.cut_outside_hits(r, hits, left_extension=le, right_extension=re)
+            strax.cut_outside_hits_inplace(
+                r,
+                hits,
+                left_extension=le,
+                right_extension=re,
+            )
+            del hits
 
             # Probably overkill, but just to be sure...
             strax.zero_out_of_bounds(r)
@@ -515,3 +523,83 @@ def _check_overlaps(records, last_end):
             return r["channel"], r["time"]
         last_end[r["channel"]] = strax.endtime(r)
     return -9999, -9999
+
+
+# Access the hit-finding kernel directly to reuse its result buffer
+# without accumulating full hit arrays through growing_result.
+_FIND_HITS_BUFFER_KERNEL = pulse_processing._find_hits.__wrapped__
+
+FULL_HIT_DTYPE = np.dtype(strax.hit_dtype)
+
+COMPACT_HIT_DTYPE = np.dtype(
+    [(field, FULL_HIT_DTYPE.fields[field][0]) for field in ("record_i", "left", "right")]
+)
+
+
+def find_hits_compact(
+    records,
+    min_amplitude=15,
+    min_height_over_noise=0,
+    buffer_size=100_000,
+):
+    """Find hits while retaining only record_i, left and right.
+
+    Use the original strax hit-finding kernel with a reusable buffer and store only the fields
+    required for waveform reduction.
+
+    """
+    if not len(records):
+        return np.empty(0, dtype=COMPACT_HIT_DTYPE)
+
+    # Normalize thresholds as in strax.find_hits.
+    if isinstance(min_amplitude, (tuple, list)):
+        min_amplitude = np.array(min_amplitude)
+
+    if isinstance(min_height_over_noise, (tuple, list)):
+        min_height_over_noise = np.array(min_height_over_noise)
+
+    amplitude_per_channel = isinstance(min_amplitude, np.ndarray)
+    height_over_noise_per_channel = isinstance(min_height_over_noise, np.ndarray)
+
+    if not (amplitude_per_channel and height_over_noise_per_channel):
+        if amplitude_per_channel:
+            n_channels = len(min_amplitude)
+        elif height_over_noise_per_channel:
+            n_channels = len(min_height_over_noise)
+        else:
+            n_channels = records["channel"].max() + 1
+
+        if not amplitude_per_channel:
+            min_amplitude = min_amplitude * np.ones(n_channels)
+
+        if not height_over_noise_per_channel:
+            min_height_over_noise = min_height_over_noise * np.ones(n_channels)
+
+    hit_buffer = np.empty(int(buffer_size), dtype=FULL_HIT_DTYPE)
+    compact_chunks = []
+
+    for n_written in _FIND_HITS_BUFFER_KERNEL(
+        records,
+        min_amplitude,
+        min_height_over_noise,
+        _result_buffer=hit_buffer,
+    ):
+        if not n_written:
+            continue
+
+        compact = np.empty(int(n_written), dtype=COMPACT_HIT_DTYPE)
+
+        for field in COMPACT_HIT_DTYPE.names:
+            compact[field] = hit_buffer[field][:n_written]
+
+        compact_chunks.append(compact)
+
+    del hit_buffer
+
+    if not compact_chunks:
+        return np.empty(0, dtype=COMPACT_HIT_DTYPE)
+
+    if len(compact_chunks) == 1:
+        return compact_chunks[0]
+
+    return np.concatenate(compact_chunks)

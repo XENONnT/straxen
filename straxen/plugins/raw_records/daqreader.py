@@ -1,13 +1,14 @@
-import os
 import glob
 import warnings
 from typing import Tuple
 from collections import Counter
 from immutabledict import immutabledict
+import os
 
 import numpy as np
 import numba
 import strax
+
 
 export, __all__ = strax.exporter()
 __all__.extend(["ARTIFICIAL_DEADTIME_CHANNEL"])
@@ -237,7 +238,7 @@ class DAQReader(strax.Plugin):
             for fn in sorted(glob.glob(f"{path}/*"))
         ]
         records = np.concatenate(records)
-        records = strax.sort_by_time(records)
+        records = strax.sort_by_time_in_place(records)
 
         first_start, last_start, last_end = None, None, None
         if len(records):
@@ -335,8 +336,12 @@ class DAQReader(strax.Plugin):
         t_end = t_start + dt_central
 
         pre, current, post = self._chunk_paths(chunk_i)
-        r_pre, r_post = None, None
-        break_pre, break_post = t_start, t_end
+
+        break_pre = t_start
+        break_post = t_end
+
+        # Keep the only references in this mutable list.
+        parts = [None, None, None]
 
         if pre:
             if chunk_i == 0:
@@ -346,36 +351,54 @@ class DAQReader(strax.Plugin):
                     UserWarning,
                 )
             else:
-                r_pre, break_pre = self._load_chunk(
-                    path=pre, start=t_start - dt_overlap, end=t_start, kind="pre"
+                parts[0], break_pre = self._load_chunk(
+                    path=pre,
+                    start=t_start - dt_overlap,
+                    end=t_start,
+                    kind="pre",
                 )
 
-        r_main, _ = self._load_chunk(path=current, start=t_start, end=t_end, kind="central")
+        parts[1], _ = self._load_chunk(
+            path=current,
+            start=t_start,
+            end=t_end,
+            kind="central",
+        )
 
         if post:
-            r_post, break_post = self._load_chunk(
-                path=post, start=t_end, end=t_end + dt_overlap, kind="post"
+            parts[2], break_post = self._load_chunk(
+                path=post,
+                start=t_end,
+                end=t_end + dt_overlap,
+                kind="post",
             )
 
-        # Concatenate the result.
-        records = np.concatenate([x for x in (r_pre, r_main, r_post) if x is not None])
-
-        # Split records by channel
-        result_arrays = split_channel_ranges(
-            records, np.asarray(list(self.config["channel_map"].values()))
+        # Cache the channel-to-detector lookup table.
+        if not hasattr(self, "_channel_to_detector"):
+            self._channel_to_detector = _make_channel_to_detector(self.config["channel_map"])
+        result_arrays, output_sorted = split_channel_ranges_from_parts(
+            parts,
+            self.config["channel_map"],
+            self._channel_to_detector,
+            self.dtype_for("raw_records"),
+            self.t0,
         )
-        del records
+
+        del parts
+
+        # Sort detector outputs only if copying did not preserve their order.
+        subdetectors = tuple(self.config["channel_map"])
+        for detector_i, is_sorted in enumerate(output_sorted):
+            if not is_sorted:
+                warnings.warn(
+                    f"{subdetectors[i]} output was not sorted; "
+                    "falling back to strax.sort_by_time"
+                )
+                result_arrays[i] = strax.sort_by_time(result_arrays[i])
 
         # Convert to strax chunks
         result = dict()
-        for i, subd in enumerate(self.config["channel_map"]):
-            if len(result_arrays[i]):
-                # dt may differ per subdetector
-                dt = result_arrays[i]["dt"][0]
-                # Convert time to time in ns since unix epoch.
-                # Ensure the offset is a whole digitizer sample
-                result_arrays[i]["time"] += dt * (np.int64(self.t0) // dt)
-
+        for i, subd in enumerate(subdetectors):
             # Ignore data from the 'blank' channels, corresponding to
             # channels that have nothing connected
             if subd.endswith("blank"):
@@ -399,6 +422,183 @@ class DAQReader(strax.Plugin):
             if r._mbs() > 0:
                 print(f"\t{r}")
         return result
+
+
+@numba.njit(nogil=True)
+def _count_records_by_detector(
+    records,
+    channel_to_detector,
+    counts,
+    detector_dt,
+    detector_seen,
+):
+    """Count records per detector and record the first sample width for each.
+
+    Unknown or unmapped channels are treated as invalid DAQ data and raise a
+    `ValueError`.
+
+    """
+    for record_i in range(len(records)):
+        channel = records[record_i]["channel"]
+
+        if channel < 0 or channel >= len(channel_to_detector):
+            raise ValueError("Bad data from DAQ: data in unknown channel")
+
+        detector_i = channel_to_detector[channel]
+
+        if detector_i < 0:
+            raise ValueError("Bad data from DAQ: data in unknown channel")
+
+        counts[detector_i] += 1
+
+        if not detector_seen[detector_i]:
+            detector_dt[detector_i] = records[record_i]["dt"]
+            detector_seen[detector_i] = True
+
+
+def _make_channel_to_detector(channel_map):
+    """Produces a lut mapping from channel (int) to detector (tpc, nv, mv,...)"""
+
+    max_channel = max(right for left, right in channel_map.values())
+    channel_to_detector = np.full(max_channel + 1, -1, dtype=np.int16)
+
+    for detector_i, (left, right) in enumerate(channel_map.values()):
+        section = channel_to_detector[left : right + 1]
+
+        # Preserve the first matching detector, as the previous
+        # split_channel_ranges implementation did. TODO This might
+        # not be the behavior we want as it can mask misconfiguration
+        section[section == -1] = detector_i
+
+    return channel_to_detector
+
+
+@numba.njit(nogil=True, cache=True)
+def _scatter_records_by_detector(
+    records,
+    channel_to_detector,
+    outputs,
+    write_positions,
+    time_offsets,
+    last_time,
+    last_channel,
+    output_sorted,
+):
+    """Scatter raw records into preallocated detector outputs.
+
+    Records are routed according to ``channel_to_detector`` and copied
+    directly into their final detector-specific buffers. The detector
+    time offset is applied during the copy, avoiding a later full-array
+    pass.
+
+    Ordering state is preserved across successive calls through
+    `write_positions`, `last_time`, and `last_channel`.
+    Once an output is found to be unsorted, `output_sorted[d]`
+    remains False.
+
+    Assumes `outputs` have already been allocated to exact final sizes
+    and `write_positions` contains the next write position for each detector.
+
+    """
+    for record in records:
+        channel = record["channel"]
+        detector_i = channel_to_detector[channel]
+
+        write_i = write_positions[detector_i]
+        time = record["time"]
+
+        if write_i and output_sorted[detector_i]:
+            previous_time = last_time[detector_i]
+
+            if time < previous_time or (
+                time == previous_time and channel < last_channel[detector_i]
+            ):
+                output_sorted[detector_i] = False
+
+        last_time[detector_i] = time
+        last_channel[detector_i] = channel
+
+        output = outputs[detector_i]
+        output[write_i] = record
+        output[write_i]["time"] = time + time_offsets[detector_i]
+
+        write_positions[detector_i] += 1
+
+
+@export
+def split_channel_ranges_from_parts(
+    parts,
+    channel_map,
+    channel_to_detector,
+    dtype,
+    t0,
+):
+    """Rewrite of split_channel_ranges to remove concatenation in compute.
+
+    `parts` MUST be a mutable list.
+
+    The entries are cleared as soon as they have been copied into
+    their final detector arrays.
+
+    """
+    n_detectors = len(channel_map)
+
+    record_counts = np.zeros(n_detectors, dtype=np.int64)
+    first_dt = np.zeros(n_detectors, dtype=np.int64)
+    detector_seen = np.zeros(n_detectors, dtype=np.bool_)
+
+    # Determine output sizes and sampling intervals.
+    for part in parts:
+        if part is not None:
+            _count_records_by_detector(
+                part,
+                channel_to_detector,
+                record_counts,
+                first_dt,
+                detector_seen,
+            )
+    del part
+
+    outputs = numba.typed.List()
+    for count in record_counts:
+        outputs.append(np.empty(int(count), dtype=dtype))
+
+    # Align absolute time offsets to whole digitizer samples.
+    time_offsets = np.zeros(n_detectors, dtype=np.int64)
+    for detector_i in range(n_detectors):
+        if detector_seen[detector_i]:
+            dt = first_dt[detector_i]
+            time_offsets[detector_i] = dt * (np.int64(t0) // dt)
+
+    write_positions = np.zeros(n_detectors, dtype=np.int64)
+    last_time = np.zeros(n_detectors, dtype=np.int64)
+    last_channel = np.zeros(n_detectors, dtype=np.int64)
+    output_sorted = np.ones(n_detectors, dtype=np.bool_)
+
+    for part_i, part in enumerate(parts):
+        if part is None:
+            continue
+
+        _scatter_records_by_detector(
+            part,
+            channel_to_detector,
+            outputs,
+            write_positions,
+            time_offsets,
+            last_time,
+            last_channel,
+            output_sorted,
+        )
+
+        # Release references to the input array after copying.
+        parts[part_i] = None
+        if parts:
+            del part
+
+    if not np.array_equal(write_positions, record_counts):
+        raise RuntimeError("Internal error while splitting records")
+
+    return outputs, output_sorted
 
 
 @export
