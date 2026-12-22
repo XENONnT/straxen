@@ -373,7 +373,7 @@ class DAQReader(strax.Plugin):
                 kind="post",
             )
 
-        # Make this once
+        # Cache the channel-to-detector lookup table.
         if not hasattr(self, "_channel_to_detector"):
             self._channel_to_detector = _make_channel_to_detector(self.config["channel_map"])
         result_arrays, output_sorted = split_channel_ranges_from_parts(
@@ -386,13 +386,10 @@ class DAQReader(strax.Plugin):
 
         del parts
 
-        # Fallback only. Absolute time has been added and sorted
-        # If a detector output is unexpectedly unsorted, fall back to
-        # the standard allocating sort for that detector only.
-        # Could also be optimized, this path should never execute
+        # Sort detector outputs only if copying did not preserve their order.
         subdetectors = tuple(self.config["channel_map"])
-        for i, sorted_ in enumerate(output_sorted):
-            if not sorted_:
+        for detector_i, is_sorted in enumerate(output_sorted):
+            if not is_sorted:
                 warnings.warn(
                     f"{subdetectors[i]} output was not sorted; "
                     "falling back to strax.sort_by_time"
