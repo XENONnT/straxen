@@ -4,6 +4,7 @@ import straxen
 import numpy as np
 from straxen.plugins.records.records import find_hits_compact
 
+
 @settings(deadline=None, max_examples=10)
 @given(strax.testutils.several_fake_records)
 def test_count_pulses(records):
@@ -84,9 +85,7 @@ def test_find_hits_compact(records, min_amplitude, buffer_size):
     for field in actual.dtype.names:
         assert actual.dtype[field] == expected.dtype[field]
 
-        np.testing.assert_array_equal(
-            actual[field], expected[field]
-        )
+        np.testing.assert_array_equal(actual[field], expected[field])
 
 
 def test_find_hits_compact_buffer_reuse():
@@ -116,6 +115,4 @@ def test_find_hits_compact_buffer_reuse():
     assert len(actual) == len(expected)
 
     for field in actual.dtype.names:
-        np.testing.assert_array_equal(
-            actual[field], expected[field]
-        )
+        np.testing.assert_array_equal(actual[field], expected[field])

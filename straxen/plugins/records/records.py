@@ -532,11 +532,9 @@ _FIND_HITS_BUFFER_KERNEL = pulse_processing._find_hits.__wrapped__
 FULL_HIT_DTYPE = np.dtype(strax.hit_dtype)
 
 COMPACT_HIT_DTYPE = np.dtype(
-    [
-        (field, FULL_HIT_DTYPE.fields[field][0])
-        for field in ("record_i", "left", "right")
-    ]
+    [(field, FULL_HIT_DTYPE.fields[field][0]) for field in ("record_i", "left", "right")]
 )
+
 
 def find_hits_compact(
     records,
@@ -546,8 +544,8 @@ def find_hits_compact(
 ):
     """Find hits while retaining only record_i, left and right.
 
-    Use the original strax hit-finding kernel with a reusable buffer
-    and store only the fields required for waveform reduction.
+    Use the original strax hit-finding kernel with a reusable buffer and store only the fields
+    required for waveform reduction.
 
     """
     if not len(records):
@@ -561,9 +559,7 @@ def find_hits_compact(
         min_height_over_noise = np.array(min_height_over_noise)
 
     amplitude_per_channel = isinstance(min_amplitude, np.ndarray)
-    height_over_noise_per_channel = isinstance(
-        min_height_over_noise, np.ndarray
-    )
+    height_over_noise_per_channel = isinstance(min_height_over_noise, np.ndarray)
 
     if not (amplitude_per_channel and height_over_noise_per_channel):
         if amplitude_per_channel:
@@ -577,9 +573,7 @@ def find_hits_compact(
             min_amplitude = min_amplitude * np.ones(n_channels)
 
         if not height_over_noise_per_channel:
-            min_height_over_noise = (
-                min_height_over_noise * np.ones(n_channels)
-            )
+            min_height_over_noise = min_height_over_noise * np.ones(n_channels)
 
     hit_buffer = np.empty(int(buffer_size), dtype=FULL_HIT_DTYPE)
     compact_chunks = []

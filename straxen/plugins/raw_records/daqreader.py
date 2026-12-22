@@ -511,8 +511,7 @@ def _scatter_records_by_detector(
             previous_time = last_time[detector_i]
 
             if time < previous_time or (
-                time == previous_time
-                and channel < last_channel[detector_i]
+                time == previous_time and channel < last_channel[detector_i]
             ):
                 output_sorted[detector_i] = False
 
@@ -593,7 +592,8 @@ def split_channel_ranges_from_parts(
 
         # Release references to the input array after copying.
         parts[part_i] = None
-        if parts: del part
+        if parts:
+            del part
 
     if not np.array_equal(write_positions, record_counts):
         raise RuntimeError("Internal error while splitting records")

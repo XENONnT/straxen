@@ -7,6 +7,7 @@ from straxen.plugins.raw_records.daqreader import (
     split_channel_ranges_from_parts,
 )
 
+
 def channel_split_naive(r, channel_ranges):
     """Slower but simpler implementation of straxen.split_channel_ranges."""
     results = []
@@ -50,19 +51,12 @@ def test_channel_split_from_parts(records, data):
 
     # Use different sampling intervals for different detectors.
     for detector_i, (left, right) in enumerate(channel_ranges):
-        mask = (
-            (records["channel"] >= left)
-            & (records["channel"] <= right)
-        )
+        mask = (records["channel"] >= left) & (records["channel"] <= right)
         records["dt"][mask] = 10 * (detector_i + 1)
 
     # Divide records into pre, central and post parts.
-    first_split = data.draw(
-        hypothesis.strategies.integers(0, len(records))
-    )
-    second_split = data.draw(
-        hypothesis.strategies.integers(first_split, len(records))
-    )
+    first_split = data.draw(hypothesis.strategies.integers(0, len(records)))
+    second_split = data.draw(hypothesis.strategies.integers(first_split, len(records)))
 
     parts = [
         records[:first_split].copy(),
@@ -100,9 +94,7 @@ def test_channel_split_from_parts(records, data):
     assert all(part is None for part in parts)
 
     for actual_output, expected_output in zip(actual, expected):
-        np.testing.assert_array_equal(
-            actual_output, expected_output
-        )
+        np.testing.assert_array_equal(actual_output, expected_output)
 
 
 def test_channel_split_from_parts_unsorted():
@@ -131,9 +123,7 @@ def test_channel_split_from_parts_unsorted():
         np.int64(0),
     )
 
-    np.testing.assert_array_equal(
-        output_sorted, [False, True]
-    )
+    np.testing.assert_array_equal(output_sorted, [False, True])
 
     assert all(part is None for part in parts)
 

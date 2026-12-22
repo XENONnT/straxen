@@ -16,6 +16,7 @@ from time import sleep
 import numpy as np
 from unittest.mock import patch
 
+
 class DummyDAQReader(DAQReader):
     """Dummy version of DAQReader with different provides and different lineage."""
 
@@ -186,14 +187,11 @@ class TestDAQReader(unittest.TestCase):
         st.set_config(update_config)
         return st
 
-
     def test_split_channel_ranges_equivalence(self):
         """Compare optimized DAQReader outputs with the original splitting."""
 
         def original_split(parts, channel_map, channel_to_detector, dtype, t0):
-            records = np.concatenate(
-                [part for part in parts if part is not None]
-            )
+            records = np.concatenate([part for part in parts if part is not None])
 
             outputs = straxen.split_channel_ranges(
                 records,
@@ -208,27 +206,18 @@ class TestDAQReader(unittest.TestCase):
             return outputs, np.ones(len(outputs), dtype=np.bool_)
 
         reference_context = self.st.new_context()
-        reference_context.set_config(
-            {"dummy_version": "original_split"}
-        )
+        reference_context.set_config({"dummy_version": "original_split"})
 
         optimized_context = self.st.new_context()
-        optimized_context.set_config(
-            {"dummy_version": "optimized_split"}
-        )
+        optimized_context.set_config({"dummy_version": "optimized_split"})
 
         for target in DummyDAQReader.provides:
             with patch(
-                "straxen.plugins.raw_records.daqreader."
-                "split_channel_ranges_from_parts",
+                "straxen.plugins.raw_records.daqreader." "split_channel_ranges_from_parts",
                 side_effect=original_split,
             ):
-                expected = reference_context.get_array(
-                    self.run_id, target
-                )
+                expected = reference_context.get_array(self.run_id, target)
 
-            actual = optimized_context.get_array(
-                self.run_id, target
-            )
+            actual = optimized_context.get_array(self.run_id, target)
 
             np.testing.assert_array_equal(actual, expected)
