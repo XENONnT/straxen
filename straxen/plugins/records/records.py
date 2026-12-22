@@ -525,9 +525,8 @@ def _check_overlaps(records, last_end):
     return -9999, -9999
 
 
-# These are likely more appropriate inside strax?
-
-# Original strax Numba kernel underneath growing_result
+# Access the hit-finding kernel directly to reuse its result buffer
+# without accumulating full hit arrays through growing_result.
 _FIND_HITS_BUFFER_KERNEL = pulse_processing._find_hits.__wrapped__
 
 FULL_HIT_DTYPE = np.dtype(strax.hit_dtype)
@@ -538,8 +537,6 @@ COMPACT_HIT_DTYPE = np.dtype(
         for field in ("record_i", "left", "right")
     ]
 )
-
-
 
 def find_hits_compact(
     records,
