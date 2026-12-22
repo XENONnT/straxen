@@ -613,6 +613,7 @@ def split_channel_ranges_from_parts(
 
         # Critical: caller can not retain a reference.
         parts[i] = None
+        del x 
 
     if not np.array_equal(positions, counts):
         raise RuntimeError("Internal error while splitting records")
