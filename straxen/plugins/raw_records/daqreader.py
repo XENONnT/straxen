@@ -461,27 +461,27 @@ def _count_records_by_detector(
 
 def _make_channel_to_detector(channel_map):
     """Produces a lut mapping from channel (int) to detector (tpc, nv, mv,...)"""
+
     max_channel = max(right for left, right in channel_map.values())
+    channel_to_detector = np.full(max_channel + 1, -1, dtype=np.int16)
 
-    lut = np.full(max_channel + 1, -1, dtype=np.int16)
-
-    for d, (left, right) in enumerate(channel_map.values()):
-        section = lut[left : right + 1]
+    for detector_i, (left, right) in enumerate(channel_map.values()):
+        section = channel_to_detector[left : right + 1]
 
         # Preserve the first matching detector, as the previous
         # split_channel_ranges implementation did. TODO This might
         # not be the behavior we want as it can mask misconfiguration
-        section[section == -1] = d
+        section[section == -1] = detector_i
 
-    return lut
+    return channel_to_detector
 
 
 @numba.njit(nogil=True, cache=True)
-def scatter_part(
+def _scatter_records_by_detector(
     records,
     channel_to_detector,
     outputs,
-    positions,
+    write_positions,
     time_offsets,
     last_time,
     last_channel,
@@ -495,42 +495,38 @@ def scatter_part(
     pass.
 
     Ordering state is preserved across successive calls through
-    `positions`, `last_time`, and `last_channel`.
+    `write_positions`, `last_time`, and `last_channel`.
     Once an output is found to be unsorted, `output_sorted[d]`
     remains False.
 
     Assumes `outputs` have already been allocated to exact final sizes
-    and `positions` contains the next write position for each detector.
+    and `write_positions` contains the next write position for each detector.
 
     """
-    for i in range(len(records)):
-        ch = records[i]["channel"]
-        d = channel_to_detector[ch]
+    for record in records:
+        channel = record["channel"]
+        detector_i = channel_to_detector[channel]
 
-        j = positions[d]
-        t = records[i]["time"]
+        write_i = write_positions[detector_i]
+        time = record["time"]
 
-        # j > 0 means this detector has already received a record.
-        if j:
-            if output_sorted[d]:
-                lt = last_time[d]
+        if write_i and output_sorted[detector_i]:
+            previous_time = last_time[detector_i]
 
-                if t < lt or (t == lt and ch < last_channel[d]):
-                    output_sorted[d] = False
+            if time < previous_time or (
+                time == previous_time
+                and channel < last_channel[detector_i]
+            ):
+                output_sorted[detector_i] = False
 
-        last_time[d] = t
-        last_channel[d] = ch
+        last_time[detector_i] = time
+        last_channel[detector_i] = channel
 
-        # Fetch detector output once.
-        out = outputs[d]
+        output = outputs[detector_i]
+        output[write_i] = record
+        output[write_i]["time"] = time + time_offsets[detector_i]
 
-        # Full record copy.
-        out[j] = records[i]
-
-        # Fold the old later full-array time adjustment into this write.
-        out[j]["time"] = t + time_offsets[d]
-
-        positions[d] = j + 1
+        write_positions[detector_i] += 1
 
 
 @export
@@ -551,70 +547,58 @@ def split_channel_ranges_from_parts(
     """
     n_detectors = len(channel_map)
 
-    counts = np.zeros(n_detectors, dtype=np.int64)
-
-    # dt dtype in raw_records is int16 currently,
-    # but int64 here is tiny and makes the offset
-    # arithmetic straightforward.
-    detector_dt = np.zeros(n_detectors, dtype=np.int64)
+    record_counts = np.zeros(n_detectors, dtype=np.int64)
+    first_dt = np.zeros(n_detectors, dtype=np.int64)
     detector_seen = np.zeros(n_detectors, dtype=np.bool_)
 
-    # determine final output sizes and the first dt for each
-    # detector.
-    for x in parts:
-        if x is not None:
+    # Determine output sizes and sampling intervals.
+    for part in parts:
+        if part is not None:
             _count_records_by_detector(
-                x,
+                part,
                 channel_to_detector,
-                counts,
-                detector_dt,
+                record_counts,
+                first_dt,
                 detector_seen,
             )
+    del part
 
-    # Final Buffer
     outputs = numba.typed.List()
+    for count in record_counts:
+        outputs.append(np.empty(int(count), dtype=dtype))
 
-    for n in counts:
-        outputs.append(np.empty(int(n), dtype=dtype))
-
-    # Time offset that compute previously applied afterwards.
+    # Align absolute time offsets to whole digitizer samples.
     time_offsets = np.zeros(n_detectors, dtype=np.int64)
+    for detector_i in range(n_detectors):
+        if detector_seen[detector_i]:
+            dt = first_dt[detector_i]
+            time_offsets[detector_i] = dt * (np.int64(t0) // dt)
 
-    for d in range(n_detectors):
-        if detector_seen[d]:
-            dt = detector_dt[d]
-            time_offsets[d] = dt * (np.int64(t0) // dt)
-
-    positions = np.zeros(n_detectors, dtype=np.int64)
-
-    # Sortedness maintained while copying.
+    write_positions = np.zeros(n_detectors, dtype=np.int64)
     last_time = np.zeros(n_detectors, dtype=np.int64)
     last_channel = np.zeros(n_detectors, dtype=np.int64)
     output_sorted = np.ones(n_detectors, dtype=np.bool_)
 
-    # copy directly to final buffers.
-    for i in range(len(parts)):
-        x = parts[i]
-
-        if x is None:
+    for part_i, part in enumerate(parts):
+        if part is None:
             continue
 
-        scatter_part(
-            x,
+        _scatter_records_by_detector(
+            part,
             channel_to_detector,
             outputs,
-            positions,
+            write_positions,
             time_offsets,
             last_time,
             last_channel,
             output_sorted,
         )
 
-        # Critical: caller can not retain a reference.
-        parts[i] = None
-        del x 
+        # Release references to the input array after copying.
+        parts[part_i] = None
+        if parts: del part
 
-    if not np.array_equal(positions, counts):
+    if not np.array_equal(write_positions, record_counts):
         raise RuntimeError("Internal error while splitting records")
 
     return outputs, output_sorted
