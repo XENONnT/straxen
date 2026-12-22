@@ -534,130 +534,79 @@ FULL_HIT_DTYPE = np.dtype(strax.hit_dtype)
 
 COMPACT_HIT_DTYPE = np.dtype(
     [
-        (
-            "record_i",
-            FULL_HIT_DTYPE.fields["record_i"][0],
-        ),
-        (
-            "left",
-            FULL_HIT_DTYPE.fields["left"][0],
-        ),
-        (
-            "right",
-            FULL_HIT_DTYPE.fields["right"][0],
-        ),
+        (field, FULL_HIT_DTYPE.fields[field][0])
+        for field in ("record_i", "left", "right")
     ]
 )
 
 
-# Can be made more generic to be moved to strax
+
 def find_hits_compact(
     records,
     min_amplitude=15,
     min_height_over_noise=0,
     buffer_size=100_000,
 ):
-    """Equivalent hit finding to strax.find_hits, but retain only record_i, left and right.
+    """Find hits while retaining only record_i, left and right.
 
-    The strax hit-finding kernel runs exactly once.
+    Use the original strax hit-finding kernel with a reusable buffer
+    and store only the fields required for waveform reduction.
 
     """
-
     if not len(records):
-        return np.empty(
-            0,
-            dtype=COMPACT_HIT_DTYPE,
-        )
+        return np.empty(0, dtype=COMPACT_HIT_DTYPE)
 
-    # ------------------------------------------------------------
-    # Same argument normalization as public strax.find_hits
-    # ------------------------------------------------------------
-
-    if isinstance(
-        min_amplitude,
-        (tuple, list),
-    ):
+    # Normalize thresholds as in strax.find_hits.
+    if isinstance(min_amplitude, (tuple, list)):
         min_amplitude = np.array(min_amplitude)
 
-    if isinstance(
-        min_height_over_noise,
-        (tuple, list),
-    ):
+    if isinstance(min_height_over_noise, (tuple, list)):
         min_height_over_noise = np.array(min_height_over_noise)
 
-    amp_per_ch = isinstance(
-        min_amplitude,
-        np.ndarray,
+    amplitude_per_channel = isinstance(min_amplitude, np.ndarray)
+    height_over_noise_per_channel = isinstance(
+        min_height_over_noise, np.ndarray
     )
 
-    hon_per_ch = isinstance(
-        min_height_over_noise,
-        np.ndarray,
-    )
-
-    if not (amp_per_ch and hon_per_ch):
-
-        if amp_per_ch:
+    if not (amplitude_per_channel and height_over_noise_per_channel):
+        if amplitude_per_channel:
             n_channels = len(min_amplitude)
-
-        elif hon_per_ch:
+        elif height_over_noise_per_channel:
             n_channels = len(min_height_over_noise)
-
         else:
             n_channels = records["channel"].max() + 1
 
-        if not amp_per_ch:
+        if not amplitude_per_channel:
             min_amplitude = min_amplitude * np.ones(n_channels)
 
-        if not hon_per_ch:
-            min_height_over_noise = min_height_over_noise * np.ones(n_channels)
+        if not height_over_noise_per_channel:
+            min_height_over_noise = (
+                min_height_over_noise * np.ones(n_channels)
+            )
 
-    # ------------------------------------------------------------
-    # Reusable full-hit scratch buffer
-    # ------------------------------------------------------------
-
-    scratch = np.empty(
-        int(buffer_size),
-        dtype=FULL_HIT_DTYPE,
-    )
-
+    hit_buffer = np.empty(int(buffer_size), dtype=FULL_HIT_DTYPE)
     compact_chunks = []
-
-    # ------------------------------------------------------------
-    # ONE hit-finding pass
-    # ------------------------------------------------------------
 
     for n_written in _FIND_HITS_BUFFER_KERNEL(
         records,
         min_amplitude,
         min_height_over_noise,
-        _result_buffer=scratch,
+        _result_buffer=hit_buffer,
     ):
-        n = int(n_written)
-
-        if not n:
+        if not n_written:
             continue
 
-        compact = np.empty(
-            n,
-            dtype=COMPACT_HIT_DTYPE,
-        )
+        compact = np.empty(int(n_written), dtype=COMPACT_HIT_DTYPE)
 
-        compact["record_i"] = scratch["record_i"][:n]
-
-        compact["left"] = scratch["left"][:n]
-
-        compact["right"] = scratch["right"][:n]
+        for field in COMPACT_HIT_DTYPE.names:
+            compact[field] = hit_buffer[field][:n_written]
 
         compact_chunks.append(compact)
 
-    del scratch
+    del hit_buffer
 
     if not compact_chunks:
-        return np.empty(
-            0,
-            dtype=COMPACT_HIT_DTYPE,
-        )
+        return np.empty(0, dtype=COMPACT_HIT_DTYPE)
 
     if len(compact_chunks) == 1:
         return compact_chunks[0]
