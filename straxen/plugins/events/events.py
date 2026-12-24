@@ -20,7 +20,7 @@ class Events(strax.OverlapWindowPlugin):
 
     """
 
-    __version__ = "0.1.1"
+    __version__ = "0.2.0"
 
     depends_on = ("peak_basics", "peak_proximity")
     provides = "events"
@@ -35,6 +35,12 @@ class Events(strax.OverlapWindowPlugin):
     ]
 
     events_seen = 0
+
+    use_s1_based_event_extension = straxen.URLConfig(
+        default=False,
+        type=bool,
+        help=("Extend individual event windows to recover additional S2s within the maximum drift time from the provisional S1, or from the triggering S2 if no S1 is found."),
+    )
 
     electron_drift_velocity = straxen.URLConfig(
         default="xedocs://electron_drift_velocities?attr=value&run_id=plugin.run_id&version=ONLINE",
@@ -120,7 +126,12 @@ class Events(strax.OverlapWindowPlugin):
 
     def get_window_size(self):
         # Take a large window for safety, events can have long tails
-        return 10 * (self.left_event_extension + self.drift_time_max + self.right_event_extension)
+        window = 10 * (self.left_event_extension + self.drift_time_max + self.right_event_extension)
+
+        if self.use_s1_based_event_extension:
+            window += self.drift_time_max
+
+        return window
 
     def _is_triggering(self, peaks):
         _is_triggering = peaks["area"] > self.trigger_min_area
@@ -128,26 +139,131 @@ class Events(strax.OverlapWindowPlugin):
         _is_triggering &= peaks[self.trigger_feature] <= self.trigger_max_proximity
         return _is_triggering
 
+    def extend_event_windows(self, peaks, triggers, t0, t1, end):
+        """Extend individual event windows to recover additional S2s.
+        Use the largest S1 before each triggering S2 as a provisional S1. If no S1 is found, use the triggering S2 instead.
+        The provisional S1 is only used to determine the event window. Main and alternative peaks are selected in EventBasicsVanilla.
+        """
+
+        t1 = t1.copy()
+
+        peak_times = peaks["time"]
+        peak_endtimes = strax.endtime(peaks)
+
+        for event_i, trigger in enumerate(triggers):
+            trigger_ct = trigger["center_time"]
+            # Find S1 candidates before the triggering S2
+            p0, p1 = np.searchsorted( peak_times, [t0[event_i], trigger["time"]], )
+            sp = peaks[p0:p1]
+            dt = trigger_ct - sp["center_time"]
+            s1_mask = (
+                (sp["type"] == 1)
+                & ( sp["tight_coincidence"] >= self.event_s1_min_coincidence )
+                & (peak_endtimes[p0:p1] <= trigger["time"])
+                & (dt > 0)
+                & (dt <= self.drift_time_max)
+                & np.isfinite(sp["area"])
+                & (sp["area"] > 0)
+            )
+
+            s1_candidates = sp[s1_mask]
+            if len(s1_candidates):
+                # Select the largest S1
+                s1_order = strax.stable_argsort( s1_candidates["area"] )
+                provisional_s1 = s1_candidates[s1_order[-1]]
+                search_end = ( provisional_s1["center_time"] + self.drift_time_max)
+
+            else:
+                # S2-only event
+                search_end = ( trigger_ct + self.drift_time_max)
+
+            # Find S2 candidates after the triggering S2
+            p2 = np.searchsorted( peak_times, min(search_end, end), side="right",)
+            sp = peaks[p1:p2]
+            sp_endtimes = peak_endtimes[p1:p2]
+
+            s2_mask = (
+                (sp["type"] == 2)
+                & np.isfinite(sp["area"])
+                & (sp["area"] > self.trigger_min_area)
+                & (sp["center_time"] > trigger_ct)
+                & (sp["center_time"] <= search_end)
+                & (sp_endtimes > t1[event_i])
+                & (sp_endtimes <= end)
+            )
+
+            if not np.any(s2_mask):
+                continue
+
+            # Extend the event window to include additional S2s
+            new_endtime = ( int(np.max(sp_endtimes[s2_mask])) + int(self.right_extension) )
+            t1[event_i] = min(new_endtime, end)
+
+        return t1
+
+    @staticmethod
+    def merge_event_windows(t0, t1):
+        """Merge overlapping event windows.
+        The input windows must be sorted by their start times.
+        """
+        if not len(t0):
+            return t0, t1
+
+        starts = [t0[0]]
+        ends = [t1[0]]
+
+        for start, end in zip(t0[1:], t1[1:]):
+            if start <= ends[-1]:
+                ends[-1] = max(ends[-1], end)
+            else:
+                starts.append(start)
+                ends.append(end)
+
+        return ( np.asarray(starts, dtype=np.int64), np.asarray(ends, dtype=np.int64),)
+
     def compute(self, peaks, start, end):
         _is_triggering = self._is_triggering(peaks)
 
         triggers = peaks[_is_triggering]
+        if self.use_s1_based_event_extension:
 
-        # Join nearby triggers
-        t0, t1 = strax.find_peak_groups(
-            triggers,
-            gap_threshold=self.left_extension + self.right_extension + 1,
-            left_extension=self.left_extension,
-            right_extension=self.right_extension,
-        )
+            # Create an individual window for each triggering S2
+            t0 = triggers["time"] - int(self.left_extension)
+            t1 = strax.endtime(triggers) + int(self.right_extension)
 
-        # Don't extend beyond the chunk boundaries
-        # This will often happen for events near the invalid boundary of the
-        # overlap processing (which should be thrown away)
-        # The different chunking causes different results, but this is
-        # NOT tracked by lineage
-        t0 = np.clip(t0, start, end)
-        t1 = np.clip(t1, start, end)
+            # Don't extend beyond the chunk boundaries
+            t0 = np.clip(t0, start, end)
+            t1 = np.clip(t1, start, end)
+
+            # Extend each event window independently
+            t1 = self.extend_event_windows(
+                peaks,
+                triggers,
+                t0,
+                t1,
+                end,
+            )
+
+            # Merge overlapping event windows
+            t0, t1 = self.merge_event_windows(t0, t1)
+
+        else:
+
+            # Join nearby triggers
+            t0, t1 = strax.find_peak_groups(
+                triggers,
+                gap_threshold=self.left_extension + self.right_extension + 1,
+                left_extension=self.left_extension,
+                right_extension=self.right_extension,
+            )
+
+            # Don't extend beyond the chunk boundaries
+            # This will often happen for events near the invalid boundary of the
+            # overlap processing (which should be thrown away)
+            # The different chunking causes different results, but this is
+            # NOT tracked by lineage
+            t0 = np.clip(t0, start, end)
+            t1 = np.clip(t1, start, end)
 
         result = np.zeros(len(t0), self.dtype)
         result["time"] = t0
