@@ -1,6 +1,7 @@
 import strax
 import numpy as np
 import straxen
+import numba
 
 export, __all__ = strax.exporter()
 
@@ -140,87 +141,133 @@ class Events(strax.OverlapWindowPlugin):
         return _is_triggering
 
     def extend_event_windows(self, peaks, triggers, t0, t1, end):
-        """Extend individual event windows to recover additional S2s.
-        Use the largest S1 before each triggering S2 as a provisional S1. If no S1 is found, use the triggering S2 instead.
-        The provisional S1 is only used to determine the event window. Main and alternative peaks are selected in EventBasicsVanilla.
-        """
+        """Extend individual event windows to recover additional S2s."""
+    
+        peak_times = np.ascontiguousarray( peaks["time"], dtype=np.int64 )
+        peak_endtimes = np.ascontiguousarray( strax.endtime(peaks), dtype=np.int64 )
+        trigger_times = np.ascontiguousarray( triggers["time"], dtype=np.int64 )
+        trigger_ct = np.ascontiguousarray( triggers["center_time"], dtype=np.int64 )
+    
+        # Preselect all S1 candidates
+        s1_mask = (
+            (peaks["type"] == 1)
+            & ( peaks["tight_coincidence"] >= self.event_s1_min_coincidence )
+            & np.isfinite(peaks["area"])
+            & (peaks["area"] > 0)
+        )
+    
+        s1_times = peak_times[s1_mask]
+        s1_endtimes = peak_endtimes[s1_mask]
+        s1_ct = peaks["center_time"][s1_mask]
+        s1_areas = peaks["area"][s1_mask]
+    
+        # Find S1 search ranges for all triggers
+        s1_p0 = np.searchsorted(s1_times, t0)
+        s1_p1 = np.searchsorted(s1_times, trigger_times)
+    
+        # Determine the S2 search limit for each trigger
+        search_end = self.get_s2_search_end(
+            s1_p0,
+            s1_p1,
+            trigger_times,
+            trigger_ct,
+            s1_endtimes,
+            s1_ct,
+            s1_areas,
+            self.drift_time_max,
+        )
+    
+        # Preselect all S2 candidates
+        s2_mask = (
+            (peaks["type"] == 2)
+            & np.isfinite(peaks["area"])
+            & (peaks["area"] > self.trigger_min_area)
+            & (peak_endtimes <= end)
+        )
+    
+        s2_times = peak_times[s2_mask]
+        s2_endtimes = peak_endtimes[s2_mask]
+        s2_ct = peaks["center_time"][s2_mask]
+    
+        # Find S2 search ranges for all triggers
+        s2_p0 = np.searchsorted( s2_times, trigger_times )
+        s2_p1 = np.searchsorted( s2_times, np.minimum(search_end, int(end)), side="right",)
+    
+        # Extend event windows
+        return self.get_extended_endtimes(
+            t1,
+            s2_p0,
+            s2_p1,
+            trigger_ct,
+            search_end,
+            s2_ct,
+            s2_endtimes,
+            int(self.right_extension),
+            int(end),
+        )
 
-        t1 = t1.copy()
+    @staticmethod
+    @numba.njit
+    def get_s2_search_end(
+        s1_p0,
+        s1_p1,
+        trigger_times,
+        trigger_ct,
+        s1_endtimes,
+        s1_ct,
+        s1_areas,
+        drift_time_max,
+    ):
+        """Determine the S2 search limit for each trigger."""
+    
+        # Default: S2-only event
+        search_end = trigger_ct + drift_time_max
+    
+        for i in range(len(trigger_ct)):
+            best_area = 0.0
+            for j in range(s1_p0[i], s1_p1[i]):
+                dt = trigger_ct[i] - s1_ct[j]
+                if ( (s1_endtimes[j] <= trigger_times[i]) and (dt > 0) and (dt <= drift_time_max) and (s1_areas[j] >= best_area) ):
+                    best_area = s1_areas[j]
+                    search_end[i] = ( s1_ct[j] + drift_time_max )
+    
+        return search_end
 
-        peak_times = peaks["time"]
-        peak_endtimes = strax.endtime(peaks)
-
-        for event_i, trigger in enumerate(triggers):
-            trigger_ct = trigger["center_time"]
-            # Find S1 candidates before the triggering S2
-            p0, p1 = np.searchsorted( peak_times, [t0[event_i], trigger["time"]], )
-            sp = peaks[p0:p1]
-            dt = trigger_ct - sp["center_time"]
-            s1_mask = (
-                (sp["type"] == 1)
-                & ( sp["tight_coincidence"] >= self.event_s1_min_coincidence )
-                & (peak_endtimes[p0:p1] <= trigger["time"])
-                & (dt > 0)
-                & (dt <= self.drift_time_max)
-                & np.isfinite(sp["area"])
-                & (sp["area"] > 0)
-            )
-
-            s1_candidates = sp[s1_mask]
-            if len(s1_candidates):
-                # Select the largest S1
-                s1_order = strax.stable_argsort( s1_candidates["area"] )
-                provisional_s1 = s1_candidates[s1_order[-1]]
-                search_end = ( provisional_s1["center_time"] + self.drift_time_max)
-
-            else:
-                # S2-only event
-                search_end = ( trigger_ct + self.drift_time_max)
-
-            # Find S2 candidates after the triggering S2
-            p2 = np.searchsorted( peak_times, min(search_end, end), side="right",)
-            sp = peaks[p1:p2]
-            sp_endtimes = peak_endtimes[p1:p2]
-
-            s2_mask = (
-                (sp["type"] == 2)
-                & np.isfinite(sp["area"])
-                & (sp["area"] > self.trigger_min_area)
-                & (sp["center_time"] > trigger_ct)
-                & (sp["center_time"] <= search_end)
-                & (sp_endtimes > t1[event_i])
-                & (sp_endtimes <= end)
-            )
-
-            if not np.any(s2_mask):
-                continue
-
-            # Extend the event window to include additional S2s
-            new_endtime = ( int(np.max(sp_endtimes[s2_mask])) + int(self.right_extension) )
-            t1[event_i] = min(new_endtime, end)
-
-        return t1
+    @staticmethod
+    @numba.njit
+    def get_extended_endtimes(
+        t1,
+        s2_p0,
+        s2_p1,
+        trigger_ct,
+        search_end,
+        s2_ct,
+        s2_endtimes,
+        right_extension,
+        end,
+    ):
+        """Extend event windows using additional S2 candidates."""
+        result = t1.copy()
+        for i in range(len(t1)):
+            max_endtime = t1[i]
+            for j in range(s2_p0[i], s2_p1[i]):
+                if ( (s2_ct[j] > trigger_ct[i]) and (s2_ct[j] <= search_end[i]) and (s2_endtimes[j] > max_endtime) ):
+                    max_endtime = s2_endtimes[j]
+            if max_endtime > t1[i]:
+                result[i] = min( max_endtime + right_extension, end, )
+        return result
 
     @staticmethod
     def merge_event_windows(t0, t1):
-        """Merge overlapping event windows.
-        The input windows must be sorted by their start times.
-        """
+        """Merge overlapping event windows sorted by start time."""
         if not len(t0):
             return t0, t1
-
-        starts = [t0[0]]
-        ends = [t1[0]]
-
-        for start, end in zip(t0[1:], t1[1:]):
-            if start <= ends[-1]:
-                ends[-1] = max(ends[-1], end)
-            else:
-                starts.append(start)
-                ends.append(end)
-
-        return ( np.asarray(starts, dtype=np.int64), np.asarray(ends, dtype=np.int64),)
-
+    
+        cumulative_endtime = np.maximum.accumulate(t1)
+        new_event = np.concatenate(( np.array([True]), t0[1:] > cumulative_endtime[:-1], ))
+        event_start_indices = np.flatnonzero(new_event)
+        return ( t0[event_start_indices], np.maximum.reduceat(t1, event_start_indices),)
+    
     def compute(self, peaks, start, end):
         _is_triggering = self._is_triggering(peaks)
 
